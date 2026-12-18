@@ -38,6 +38,8 @@ Adafruit_SSD1306 display(
   &Wire, OLED_RESET
 );
 
+bool oledAvailable = false;
+
 // ===== ESP32 PINS =====
 const int BUZZER_PIN = 26;
 const int RED_LED = 27;
@@ -45,17 +47,15 @@ const int GREEN_LED = 32;
 
 // ===== WI-FI & SERVER CREDENTIALS (PLACEHOLDERS) =====
 // Fill in your actual local Wi-Fi and server details:
-const char* WIFI_SSID     = "WIFI_SSID";          // <-- Replace with your Wi-Fi SSID
-const char* WIFI_PASSWORD = "WIFI_PASSWORD";      // <-- Replace with your Wi-Fi Password
+const char* WIFI_SSID     = "Sharma";          // <-- Replace with your Wi-Fi SSID
+const char* WIFI_PASSWORD = "engineer";      // <-- Replace with your Wi-Fi Password
 
 // Server Base URL:
-// For local testing on your LAN, replace with your computer's LAN IP:Port (e.g. "http://192.168.1.15:3000")
-// NOTE: Do NOT use "localhost" or "127.0.0.1" because for ESP32, "localhost" means the ESP32 itself!
-// For cloud/production deployment, use your HTTPS URL (e.g. "https://vault.yourdomain.com")
-const char* VAULT_SERVER_URL = "VAULT_SERVER_URL"; // <-- e.g. "http://192.168.1.50:3000"
+// Your laptop's hotspot IP address on port 3000:
+const char* VAULT_SERVER_URL = "http://172.18.187.70:3000";
 
-// Pre-shared device authentication token (must match ESP32_DEVICE_TOKEN in .env)
-const char* ESP32_DEVICE_TOKEN = "ESP32_DEVICE_TOKEN"; // <-- e.g. "vault_esp32_secret_token_2026"
+// Pre-shared device authentication token (must match ESP32_DEVICE_TOKEN in .env.local)
+const char* ESP32_DEVICE_TOKEN = "change_this_to_a_long_random_token";
 
 // Local fallback PIN if offline
 const char correctPassword[] = "2278";
@@ -110,6 +110,7 @@ void showMessage(
   const char* line1,
   const char* line2
 ) {
+  if (!oledAvailable) return;
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
 
@@ -133,6 +134,7 @@ void showMessage(
 
 // ===== PIN ENTRY SCREEN =====
 void showEntry() {
+  if (!oledAvailable) return;
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
 
@@ -350,9 +352,11 @@ void connectWiFi() {
     delay(500);
     Serial.print(".");
     dotCount++;
-    display.setCursor(dotCount * 8, 56);
-    display.print(".");
-    display.display();
+    if (oledAvailable) {
+      display.setCursor(dotCount * 8, 56);
+      display.print(".");
+      display.display();
+    }
   }
 
   Serial.println();
@@ -387,24 +391,18 @@ void setup() {
 
   Wire.begin(21, 22);
 
-  if (!display.begin(
-        SSD1306_SWITCHCAPVCC,
-        OLED_ADDR
-      )) {
-    Serial.println("OLED not detected!");
-
-    while (true) {
-      delay(100);
-    }
+  if (display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)) {
+    oledAvailable = true;
+    Serial.println("OLED initialized successfully!");
+    showMessage(
+      "WELCOME!",
+      "Triple-Shield Vault",
+      "Initializing Core..."
+    );
+    delay(1200);
+  } else {
+    Serial.println("[WARNING] OLED display not detected (0x3C)! Continuing with Keypad & Wi-Fi only...");
   }
-
-  showMessage(
-    "WELCOME!",
-    "Triple-Shield Vault",
-    "Initializing Core..."
-  );
-
-  delay(1200);
 
   // Initialize Wi-Fi connection
   connectWiFi();
@@ -453,7 +451,7 @@ void loop() {
 
   // Visual & Audio Keypress Feedback
   beep(40);
-  Serial.print("[KEYPAD] Key pressed. Buffer length: ");
+  Serial.printf("[KEYPAD] Key pressed: '%c' | Current buffer length: %d\n", key, enteredPassword.length());
 
   // CLR BUTTON: *
   if (key == '*') {

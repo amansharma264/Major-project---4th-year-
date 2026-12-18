@@ -17,8 +17,79 @@ export default function HardwareLogin({ onAuthenticated }) {
   const [authError, setAuthError] = useState(null);
   const [isVerifyingTicket, setIsVerifyingTicket] = useState(false);
   const [unlockSuccess, setUnlockSuccess] = useState(false);
+  const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [simulatedPin, setSimulatedPin] = useState('');
   const consumedTicketsRef = useRef(new Set());
   const onAuthRef = useRef(onAuthenticated);
+
+  // Sound effect for keypad presses
+  const playBuzzer = (freq = 880, dur = 0.08) => {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = freq;
+      gain.gain.value = 0.03;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + dur);
+    } catch {}
+  };
+
+  // Keep simulator device online via periodic heartbeat
+  useEffect(() => {
+    if (!simulatorOpen) return;
+    const sendSimHeartbeat = () => {
+      fetch('/api/hardware/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'heartbeat' })
+      }).catch(() => {});
+    };
+    sendSimHeartbeat();
+    const interval = setInterval(sendSimHeartbeat, 2500);
+    return () => clearInterval(interval);
+  }, [simulatorOpen]);
+
+  const handleSimKey = async (char) => {
+    playBuzzer(char === '#' ? 1200 : char === '*' ? 440 : 800);
+    if (char >= '0' && char <= '9') {
+      if (simulatedPin.length >= 4) return;
+      const nextPin = simulatedPin + char;
+      setSimulatedPin(nextPin);
+      await fetch('/api/hardware/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'digit', count: nextPin.length })
+      }).catch(() => {});
+    } else if (char === '*') {
+      setSimulatedPin('');
+      await fetch('/api/hardware/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'clear' })
+      }).catch(() => {});
+    } else if (char === '#') {
+      await fetch('/api/hardware/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'submit', pin: simulatedPin })
+      }).catch(() => {});
+      setSimulatedPin('');
+    }
+  };
+
+  const handleQuickUnlock = async () => {
+    playBuzzer(1100, 0.15);
+    setSimulatedPin('2278');
+    await fetch('/api/hardware/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'submit', pin: '2278' })
+    }).catch(() => {});
+  };
 
   useEffect(() => {
     onAuthRef.current = onAuthenticated;
@@ -271,6 +342,70 @@ export default function HardwareLogin({ onAuthenticated }) {
                 <span className="block text-emerald-400 font-bold mb-0.5">#</span>
                 <span className="text-slate-400 text-[10px]">Submit & Verify</span>
               </div>
+            </div>
+
+            {/* HARDWARE SIMULATOR / VIRTUAL KEYPAD CONTROLS */}
+            <div className="pt-3 border-t border-slate-800/80">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
+                <div className="text-[11px] font-mono text-slate-400 text-center sm:text-left">
+                  Troubleshooting or testing without hardware?
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSimulatorOpen(!simulatorOpen)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold transition-all border border-cyan-500/40 bg-cyan-950/50 text-cyan-300 hover:bg-cyan-900/60 shadow-sm"
+                >
+                  {simulatorOpen ? '⚡ Close Virtual Keypad' : '⚡ Enable Virtual Keypad / Simulator'}
+                </button>
+              </div>
+
+              {simulatorOpen && (
+                <div className="mt-4 p-4 rounded-xl bg-slate-900/90 border border-cyan-500/40 space-y-3 shadow-xl">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-cyan-400 font-bold flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                      Virtual 4×4 Matrix Keypad Active
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleQuickUnlock}
+                      className="px-2.5 py-1 rounded bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-[11px] font-bold hover:bg-emerald-500/30 transition-all active:scale-95"
+                    >
+                      ✨ Quick Unlock (PIN: 2278)
+                    </button>
+                  </div>
+
+                  {/* 4x4 Keypad Matrix Grid */}
+                  <div className="grid grid-cols-4 gap-2 max-w-xs mx-auto pt-1 font-mono">
+                    {['1', '2', '3', 'A', '4', '5', '6', 'B', '7', '8', '9', 'C', '*', '0', '#', 'D'].map((key) => {
+                      const isAction = key === '*' || key === '#' || isNaN(Number(key));
+                      const isSubmit = key === '#';
+                      const isClear = key === '*';
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => handleSimKey(key)}
+                          className={`h-11 rounded-lg font-bold text-sm transition-all active:scale-95 border ${
+                            isSubmit
+                              ? 'bg-emerald-600/30 border-emerald-500/60 text-emerald-300 hover:bg-emerald-600/50'
+                              : isClear
+                              ? 'bg-amber-600/30 border-amber-500/60 text-amber-300 hover:bg-amber-600/50'
+                              : isAction
+                              ? 'bg-purple-900/30 border-purple-500/40 text-purple-300 hover:bg-purple-900/50'
+                              : 'bg-slate-800/80 border-slate-700 text-slate-100 hover:bg-slate-700 hover:border-cyan-500/50 hover:text-cyan-300'
+                          }`}
+                        >
+                          {key}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-center font-mono text-slate-400">
+                    Click digits to enter PIN (default: <strong className="text-cyan-300">2278</strong>), then click <strong className="text-emerald-400">#</strong> to submit & verify.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* SUCCESS BANNER */}
