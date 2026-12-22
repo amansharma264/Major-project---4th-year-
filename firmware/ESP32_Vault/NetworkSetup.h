@@ -166,6 +166,57 @@ bool beginVault(HTTPClient& http, WiFiClientSecure& tls, const String& url, cons
   return http.begin(tls,url+path);
 }
 
+// Keep TLS latency off the keypad loop. Copy only public endpoint and masked length.
+struct KeyProgress {
+  char url[84];
+  uint8_t count;
+  int64_t time;
+};
+QueueHandle_t progressQueue = nullptr;
+
+int64_t progressTime() {
+  struct timeval now;
+  gettimeofday(&now, nullptr);
+  return int64_t(now.tv_sec) * 1000 + now.tv_usec / 1000;
+}
+
+void progressWorker(void*) {
+  KeyProgress msg;
+  for (;;) {
+    if (xQueueReceive(progressQueue, &msg, portMAX_DELAY) != pdTRUE) continue;
+    if (WiFi.status() != WL_CONNECTED || progressTime() - msg.time > 8000) continue;
+    WiFiClientSecure tls;
+    HTTPClient http;
+    if (!beginVault(http, tls, msg.url, "/api/hardware/event")) continue;
+    http.setConnectTimeout(3500);
+    http.setTimeout(3500);
+    char payload[64];
+    snprintf(payload, sizeof(payload), "{\"count\":%u,\"time\":%lld}", unsigned(msg.count), msg.time);
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("X-Vault-Signature", transportTag(String("progress:") + payload, true));
+    http.POST(String(payload));
+    http.end();
+  }
+}
+
+void queueProgress(uint8_t count) {
+  if (time(nullptr) < 1735689600) return;
+  if (!progressQueue) {
+    progressQueue = xQueueCreate(1, sizeof(KeyProgress));
+    if (!progressQueue) return;
+    if (xTaskCreate(progressWorker, "key-progress", 12288, nullptr, 1, nullptr) != pdPASS) {
+      vQueueDelete(progressQueue);
+      progressQueue = nullptr;
+      return;
+    }
+  }
+  KeyProgress msg = {};
+  network.url.toCharArray(msg.url, sizeof(msg.url));
+  msg.count = count;
+  msg.time = progressTime();
+  xQueueOverwrite(progressQueue, &msg);
+}
+
 bool verifyLocalPin(const String& pin) {
   String expected = pinStore.getString("pin", INITIAL_PIN_TAG);
   return expected.length() == 64 && tag("pin:" + pin) == expected;
@@ -394,7 +445,7 @@ String setupCommand(const String& line) {
   } else
     reply["result"] = "invalid";
   reply["url"] = network.url;
-  reply["version"] = "4.0";
+  reply["version"] = "4.1";
   JsonArray names = reply["profiles"].to<JsonArray>();
   for (int i = 0; i < profileCount; i++) names.add(profiles[i].ssid);
   reply["ssid"] = network.ssid;

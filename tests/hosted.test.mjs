@@ -72,9 +72,32 @@ test('hosted owner, signed heartbeat, ticket exchange, replay and emergency lock
   assert.equal(auth.status, 200);
   const cookie = auth.headers.get('set-cookie').split(';')[0];
   await send('heartbeat', beat);
+  const waiting = (await (await call('status', undefined, cookie)).json()).hardware;
+  assert.ok(waiting.pendingSeconds > 0 && waiting.pendingSeconds <= 180);
+  assert.equal(waiting.unlockTicket, null);
+  const progress = async (count, time, signature) => {
+    const body = { count, time };
+    return (
+      await call('event', body, '', {
+        'x-vault-signature': signature ?? sign('progress:' + JSON.stringify(body)),
+      })
+    ).status;
+  };
+  const dots = async () => (await (await call('status', undefined, cookie)).json()).hardware;
+  const now = Date.now();
+  assert.equal(await progress(1, now, random()), 401);
+  assert.equal(await progress(5, now), 400);
+  assert.equal(await progress(2, now), 200);
+  assert.equal((await dots()).pinLength, 2);
+  assert.equal(await progress(0, now + 1), 200);
+  assert.equal(await progress(2, now), 409);
+  assert.equal((await dots()).pinLength, 0);
+  assert.equal(await progress(4, now + 2), 200);
+  assert.equal((await dots()).unlockTicket, null);
   await send('submit', { verified: true });
   const { hardware } = await (await call('status', undefined, cookie)).json();
   assert.ok(hardware.unlockTicket);
+  assert.equal(hardware.pinLength, 0);
   assert.equal(hardware.diagnostics, undefined);
   const login = await call('login', { ticket: hardware.unlockTicket }, cookie);
   assert.equal(login.status, 200);

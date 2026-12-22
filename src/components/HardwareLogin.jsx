@@ -18,6 +18,7 @@ export default function HardwareLogin({ onAuthenticated, cloud }) {
   });
 
   const [authError, setAuthError] = useState(null);
+  const [pollFailed, setPollFailed] = useState(false);
   const [isVerifyingTicket, setIsVerifyingTicket] = useState(false);
   const [unlockSuccess, setUnlockSuccess] = useState(false);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
@@ -196,13 +197,20 @@ export default function HardwareLogin({ onAuthenticated, cloud }) {
       }
 
     // 2. Initial state & polling fallback function
+    let polling = false;
     const fetchStatusFallback = async () => {
+      if (polling) return;
+      polling = true;
       try {
-        const res = await fetch('/api/auth/status', { cache: 'no-store' });
+        const res = await fetch('/api/auth/status', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
+        });
         if (cloud && res.status === 401 && isMounted && !consumedTicketsRef.current.size) {
           location.reload();
           return;
         }
+        if (cloud && isMounted) setPollFailed(!res.ok);
         if (res.ok) {
           const data = await res.json();
           if (data.hardware) {
@@ -210,12 +218,14 @@ export default function HardwareLogin({ onAuthenticated, cloud }) {
           }
         }
       } catch {
-        // network error handled silently in background
+        if (cloud && isMounted) setPollFailed(true);
+      } finally {
+        polling = false;
       }
     };
 
     fetchStatusFallback();
-    pollInterval = setInterval(fetchStatusFallback, cloud ? 2500 : 1200);
+    pollInterval = setInterval(fetchStatusFallback, cloud ? 750 : 1200);
 
     return () => {
       isMounted = false;
@@ -224,7 +234,7 @@ export default function HardwareLogin({ onAuthenticated, cloud }) {
     };
   }, [cloud]);
 
-  const { locked, deviceConnected, pinLength, lockoutRemaining } = hardwareState;
+  const { locked, deviceConnected, pinLength, lockoutRemaining, pendingSeconds } = hardwareState;
   const count = simulatorOpen ? simulatedPin.length : pinLength;
   return (
     <main className="gateway">
@@ -251,20 +261,47 @@ export default function HardwareLogin({ onAuthenticated, cloud }) {
           {locked
             ? 'Too many attempts. Wait before trying again.'
             : unlockSuccess
-              ? 'Verifying your session…'
-              : simulatorOpen
-                ? 'Enter the PIN below and press #.'
-                : deviceConnected
-                  ? 'Enter your four-digit PIN on the ESP32 keypad.'
-                  : 'Waiting for the ESP32 keypad to connect.'}
+              ? 'Approval received. Verifying your session…'
+              : cloud && deviceConnected
+                ? 'Enter your PIN on the ESP32. When its screen shows four stars, press #.'
+                : simulatorOpen
+                  ? 'Enter the PIN below and press #.'
+                  : deviceConnected
+                    ? 'Enter your four-digit PIN on the ESP32 keypad.'
+                    : 'Waiting for the ESP32 keypad to connect.'}
         </p>
-        <div className="pins" role="status" aria-label={`${count} of 4 digits entered`}>
+        <div
+          className="pins"
+          role="status"
+          aria-label={`${unlockSuccess ? 4 : count} of 4 digits entered`}
+        >
           {[0, 1, 2, 3].map((i) => (
             <span key={i} className={unlockSuccess || i < count ? 'filled' : ''}>
               {unlockSuccess || i < count ? '●' : '–'}
             </span>
           ))}
         </div>
+        {cloud && (
+          <>
+            {!locked && !unlockSuccess && (
+              <p role="status">
+                {pollFailed
+                  ? 'Connection interrupted. Retrying…'
+                  : deviceConnected
+                    ? count === 4
+                      ? 'Press # to submit or * to clear.'
+                      : 'Only the count is shared. Your PIN stays on the ESP32.'
+                    : 'Check the board’s Wi-Fi connection or unlock via USB.'}
+              </p>
+            )}
+            {!!pendingSeconds && !unlockSuccess && !pollFailed && (
+              <small role="timer">
+                Step 2 of 2 · {Math.floor(pendingSeconds / 60)}:
+                {String(pendingSeconds % 60).padStart(2, '0')} left to sign in
+              </small>
+            )}
+          </>
+        )}
         {!locked && authError && !authError.startsWith('Security Lockout') && (
           <p className="error" role="alert">
             {authError}
@@ -277,7 +314,6 @@ export default function HardwareLogin({ onAuthenticated, cloud }) {
               : 'Open localhost on the vault computer and refresh this tab to receive the next unlock.'}
           </p>
         )}
-        {cloud && <p>Cloud · Step 2 of 2. Submit the PIN with #. Digits stay on the board.</p>}
         {!cloud && process.env.NODE_ENV === 'development' && (
           <div className="simulator">
             <button

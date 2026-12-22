@@ -215,7 +215,11 @@ void accessDenied(int attemptsLeft = -1, bool isServerLocked = false) {
 // ===== SEND KEYPAD EVENT TO NEXT.JS SERVER =====
 // Sends keystroke count or clear events. NEVER sends raw PIN in event.
 void sendKeypadEvent(const char* eventType, int count = 0) {
-  if (WiFi.status() != WL_CONNECTED || cloudProfile()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (cloudProfile()) {
+    queueProgress(count);
+    return;
+  }
 
   String payload = "";
   if (strcmp(eventType, "digit") == 0) {
@@ -233,7 +237,7 @@ void sendHeartbeat() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   JsonDocument data;
-  data["version"]="4.0";
+  data["version"]="4.1";
   data["emergency"]=emergency;
   if(!cloudProfile())data["ssid"]=WiFi.SSID();
   data["profiles"]=profileCount;
@@ -268,6 +272,7 @@ void submitPinToServer(const String& pin) {
   beep(60);
 
   const bool valid=verifyLocalPin(pin);
+  if (progressQueue) xQueueReset(progressQueue);
   int httpCode=postDevice("submit",valid?"{\"verified\":true}":"{\"verified\":false}");
   Serial.printf("[AUTH] Submit HTTP response code: %d\n", httpCode);
 
@@ -368,7 +373,8 @@ void loop() {
     showEntry();
   }
   // 2. Periodic Heartbeat to Server (every 3.5s)
-  if (millis() - lastHeartbeatTime >= (cloudProfile() ? 30000UL : HEARTBEAT_INTERVAL) ||
+  const unsigned long interval = cloudProfile() ? (enteredPassword.length() ? 50000UL : 30000UL) : HEARTBEAT_INTERVAL;
+  if (millis() - lastHeartbeatTime >= interval ||
       (online && !lastHeartbeatTime)) {
     lastHeartbeatTime = millis();
     sendHeartbeat();

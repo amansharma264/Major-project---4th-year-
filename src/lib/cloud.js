@@ -59,7 +59,7 @@ async function owner(body) {
     return denied();
   const pending = random();
   await transaction((s, t) => {
-    s.pending = { hash: digest(pending), until: t + 180000 };
+    s.pending = { hash: digest(pending), until: t + 180000, progressAt: t - 1 };
     s.usb = s.ticket = null;
   });
   const response = json({ success: true });
@@ -119,6 +119,23 @@ async function hardware(request, action) {
   }
   const nonce = h.get('x-vault-nonce');
   const raw = await request.text();
+  // Cosmetic only: signed, short-lived counts cannot mint tickets or keep a session alive.
+  if (action === 'event') {
+    if (raw.length > 96 || !equal(h.get('x-vault-signature'), sign('progress:' + raw)))
+      return denied(401);
+    const { count, time } = JSON.parse(raw);
+    if (!Number.isInteger(count) || count < 0 || count > 4 || !Number.isSafeInteger(time))
+      return denied(400);
+    return transaction((s, t) => {
+      const p = s.pending;
+      if (!p || p.until <= t || s.lockedUntil > t || s.ticket)
+        return new Response(null, { status: 204 });
+      if (time <= (p.progressAt ?? 0) || time < t - 10000 || time > t + 2000) return denied(409);
+      p.progressAt = time;
+      p.count = count;
+      return json({ success: true });
+    });
+  }
   if (
     raw.length > 2048 ||
     !/^([0-9a-f]{32})$/.test(nonce || '') ||
@@ -157,6 +174,10 @@ async function hardware(request, action) {
   });
 }
 function verification(s, t, valid) {
+  if (s.pending) {
+    s.pending.count = 0;
+    s.pending.progressAt = Math.max(t, s.pending.progressAt ?? 0);
+  }
   const status = verifyPin(s, t, valid);
   return json({ success: status === 200, locked: status === 429, attemptsLeft: 3 - s.attempts }, status);
 }
@@ -195,11 +216,12 @@ async function browser(request, action) {
           cloud: true,
           backups: supabase(),
           paired: waiting,
+          pendingSeconds: waiting ? Math.ceil((s.pending.until - t) / 1000) : 0,
           locked,
           wrongAttempts,
           attemptsLeft: 3 - wrongAttempts,
           lockoutRemaining: Math.max(0, Math.ceil((s.lockedUntil - t) / 1000)),
-          pinLength: 0,
+          pinLength: waiting && !locked && t - s.pending.progressAt < 30000 ? (s.pending.count ?? 0) : 0,
           deviceConnected: t - s.lastHeartbeat < 75000,
           lastHeartbeat: s.lastHeartbeat,
           latestEvent: { type: wrongAttempts ? 'denied' : 'clear' },
@@ -253,7 +275,8 @@ export async function cloud(request, action) {
     if (!hosted()) return denied(404);
     const origin = process.env.VAULT_ORIGIN;
     if (!origin || origin !== 'https://' + request.headers.get('host')) return denied();
-    if (['probe', 'heartbeat', 'submit'].includes(action)) return await hardware(request, action);
+    if (['probe', 'heartbeat', 'submit', 'event'].includes(action))
+      return await hardware(request, action);
     if (
       request.headers.get('sec-fetch-site') !== 'same-origin' ||
       (request.method === 'POST' && request.headers.get('origin') !== origin)
