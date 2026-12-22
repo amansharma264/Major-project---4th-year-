@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Brand, Icon, Shield, Status } from './VaultUI';
+import DeviceSettings from './DeviceSettings';
 
 export default function HardwareLogin({ onAuthenticated }) {
   const [hardwareState, setHardwareState] = useState({
@@ -297,6 +298,7 @@ export default function HardwareLogin({ onAuthenticated }) {
             </fieldset>
           )}
         </div>
+        <DeviceSettings />
       </section>
     </main>
   );

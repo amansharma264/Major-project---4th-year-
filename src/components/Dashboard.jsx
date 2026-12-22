@@ -1,5 +1,6 @@
 import { Brand, Icon, Status, Data } from './VaultUI';
 import { useEffect, useState } from 'react';
+import DeviceSettings from './DeviceSettings';
 
 const pages = {
   overview: 'Overview',
@@ -42,6 +43,7 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
   }, [active]);
   useEffect(() => {
     function shortcuts(event) {
+      if (document.querySelector('dialog[open]')) return;
       if (
         !event.altKey ||
         event.ctrlKey ||
@@ -93,6 +95,7 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
       <div className="workspace">
         <header>
           <Status online={online} />
+          <DeviceSettings />
           {wallet ? (
             <button
               className="btn"

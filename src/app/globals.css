@@ -724,7 +724,7 @@ figcaption {
   }
 }
 @media (min-width: 941px) {
-  .compact {
+  .shell.compact {
     grid-template-columns: 78px minmax(0, 1fr);
   }
   .compact aside span {
@@ -901,6 +901,93 @@ figcaption {
   }
   .timeline time {
     font-size: 0.72rem;
+  }
+}
+.login > .wifi-button {
+  width: 100%;
+  margin-top: 10px;
+}
+.settings {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(480px, 94vw);
+  max-height: 90dvh;
+  text-align: left;
+  color: var(--ink);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.settings::backdrop {
+  background: var(--shadow);
+  backdrop-filter: blur(6px);
+}
+.settings > p,
+.settings .feedback {
+  margin: 14px 0;
+  font-size: 0.9rem;
+}
+.settings .feedback {
+  color: var(--blue);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--well);
+  padding: 12px;
+  border-radius: 8px;
+}
+.settings .feedback:empty {
+  display: none;
+}
+.settings .feedback.failed {
+  color: var(--danger);
+}
+.settings .row {
+  flex-wrap: wrap;
+}
+.settings .stack {
+  gap: 10px;
+}
+.settings select {
+  background: var(--well);
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.settings summary {
+  font-size: 0.9rem;
+}
+.settings details {
+  padding: 14px 0;
+}
+.settings fieldset {
+  min-width: 0;
+}
+.settings input:not([type='file']) {
+  font-size: 1rem;
+}
+body:has(.settings[open]) {
+  overflow: hidden;
+}
+@media (max-width: 940px) {
+  header .wifi-button span {
+    display: none;
+  }
+  .shell header .wifi-button svg {
+    display: block;
+  }
+}
+@media (max-width: 760px) {
+  .shell header {
+    grid-template-columns: 44px 1fr 1fr;
+  }
+  header > .btn:not(.wifi-button) svg {
+    display: none;
+  }
+  .shell header > .btn {
+    white-space: nowrap;
+    font-size: 0.79rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {
