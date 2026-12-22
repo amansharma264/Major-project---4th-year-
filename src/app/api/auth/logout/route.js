@@ -1,9 +1,11 @@
+import { cloud, hosted } from '@/lib/cloud';
 import { NextResponse } from 'next/server';
 import { getSessionCookieOptions, SESSION_COOKIE_NAME, revoke } from '@/lib/auth';
 import { armBrowser } from '@/lib/hardwareState';
 import { localBrowser } from '@/lib/device';
 
 export async function POST(request) {
+  if (hosted()) return cloud(request, 'logout');
   try {
     revoke(request.cookies.get(SESSION_COOKIE_NAME)?.value);
     const cookieOpts = getSessionCookieOptions(true); // isLogout = true

@@ -105,6 +105,18 @@ npm run lint   # eslint
 
 ---
 
+## Vercel hybrid hosting
+
+Local operation still uses localhost, LAN discovery and the paired board. The public production URL uses an independent device transport key, an owner gate, 3-minute pending logins, one-use tickets, one active owner session and shared Upstash Redis state. Only the configured production hostname accepts requests. Preview deployments are not login endpoints.
+
+1. Keep `.env.local` and `DeviceSecrets.h` private on the provisioning computer. Back up `.tsbackup` records on localhost before switching browser origins.
+2. With Node 22.12+ and the checked-in web source, run `node scripts/deploy-cloud.mjs --check`. Provide `VERCEL_TOKEN`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (read/write) and a unique `VAULT_ACCESS_KEY` (20–256 characters) via private environment variables. If necessary supply `VERCEL_TEAM_ID`. Never use the keypad PIN or master password.
+3. Run `node scripts/deploy-cloud.mjs`. It creates a Vercel project with production-only settings, a derived transport key and an scrypt owner verifier. Only tracked web files and the required build inputs are submitted. Keep the ignored `.vercel/triple-shield.json` link. Further deployments reuse that project and its existing settings with just `VERCEL_TOKEN`. Check status with `node scripts/deploy-cloud.mjs --status`. Deploying from this script does not connect Git for automatic updates.
+4. Install firmware 4 with the existing local device secrets. In Chrome/Edge at the production address open Wi-Fi settings, connect USB, press A, refresh status, select **Use this cloud server**, supply the Wi-Fi credentials, test and save. Alternatively enter only the `project.vercel.app` hostname and port 443 in the hotspot portal. HTTPS requires DNS, NTP and a trusted certificate. Cloud mode never falls back to LAN discovery. To switch back select a LAN IP and port or leave the host blank for local discovery. Saving an SSID replaces that network's previous endpoint.
+5. Enter the cloud access key and then confirm with the board's PIN and #, or use USB login. Cloud mode does not send individual keypad events or Wi-Fi names. The board sends a heartbeat every 30 seconds; the dashboard considers it offline after 75 seconds. Disconnect locking is optional. Production functions and Redis commands are metered; monitor provider quotas. Local and cloud sessions are independent, including emergency locks.
+
+**Optional Supabase:** To replace the cloud access key with an existing Supabase account, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `VAULT_OWNER_ID` (the single allowed user UUID) in production and redeploy. Create a **private** Storage bucket named `vault-backups`. Restrict select/insert/update on `storage.objects` to authenticated users where `bucket_id = 'vault-backups' and name = (auth.uid()::text || '/credentials.tsbackup')`. Do not use service-role keys. Only password-manager ciphertext goes into storage, on explicit upload. Restore with the original vault password. Sign in again if the Supabase token expires. Without this integration, backups stay manual.
+
 ## ESP32 Wi-Fi setup
 
 Use the existing keypad and OLED. **One firmware update is required** before the device understands setup commands. Configuration does not change the vault PIN or the encryption format.

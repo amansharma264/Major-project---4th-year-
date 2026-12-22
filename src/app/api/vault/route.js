@@ -1,7 +1,9 @@
+import { hosted } from '@/lib/cloudStore';
 import { NextResponse } from 'next/server';
 import CryptoJS from 'crypto-js';
 
 export async function POST(request) {
+  if (hosted()) return new Response(null, { status: 404 });
   try {
     const body = await request.json();
     const { action, text, key } = body;

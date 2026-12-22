@@ -1,8 +1,10 @@
+import { hosted } from '@/lib/cloudStore';
 import { getPublicHardwareState } from '@/lib/hardwareState';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
+  if (hosted()) return new Response(null, { status: 404 });
   const browser = request.cookies.get('vault_pending')?.value;
   const encoder = new TextEncoder();
 

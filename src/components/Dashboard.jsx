@@ -336,7 +336,7 @@ export function Overview({
             Lock after last Wi-Fi heartbeat
             <select value={grace} onChange={(e) => setGrace(Number(e.target.value))}>
               <option value={0}>Off</option>
-              {[15, 30, 60].map((n) => (
+              {(hardware.cloud ? [90, 120, 180] : [15, 30, 60]).map((n) => (
                 <option key={n} value={n} disabled={!hardware.deviceConnected}>
                   {n} seconds
                 </option>

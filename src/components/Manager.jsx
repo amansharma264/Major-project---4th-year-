@@ -4,7 +4,7 @@ import { download } from '@/utils/files';
 import { randomPassword } from '@/utils/crypto';
 
 const empty = { title: '', username: '', password: '', folder: '', url: '', notes: '', favorite: false };
-export default function Manager({ record, copy }) {
+export default function Manager({ record, copy, backups }) {
   const [vault, setVault] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -54,7 +54,7 @@ export default function Manager({ record, copy }) {
         if (password !== data.get('repeat')) throw Error('Repeat the vault password exactly.');
         await save([], password, previous);
       } else {
-        const file = data.get('backup');
+        const file = action === 'cloud' ? await cloudBackup() : data.get('backup');
         if (!file.size || file.size > 5 * 1024 * 1024) throw Error('Select a backup up to 5 MiB.');
         const entries = await decodeRecords(await file.text(), password);
         if (
@@ -65,6 +65,20 @@ export default function Manager({ record, copy }) {
         await save(entries, password, previous);
       }
     });
+  }
+  async function cloudBackup(text) {
+    const res = await fetch('/api/auth/backup', {
+      method: text ? 'POST' : 'GET',
+      body: text,
+      cache: 'no-store',
+    });
+    if (!res.ok) throw Error('Backup unavailable. Check storage setup and sign in again.');
+    if (text) {
+      setMessage('Encrypted backup uploaded.');
+      record('Encrypted cloud backup saved');
+      return;
+    }
+    return res.blob();
   }
   function update(patch) {
     setDraft({ ...draft, entry: { ...draft.entry, ...patch } });
@@ -107,6 +121,11 @@ export default function Manager({ record, copy }) {
             <button className="btn" value="restore" disabled={busy}>
               Restore with vault password
             </button>
+            {backups && (
+              <button className="btn" value="cloud" disabled={busy}>
+                Restore private cloud backup
+              </button>
+            )}
           </details>
           <p role="status">{message}</p>
         </form>
@@ -164,6 +183,18 @@ export default function Manager({ record, copy }) {
           >
             Export backup
           </button>
+          {backups && (
+            <button
+              className="link"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('Replace the encrypted cloud backup?'))
+                  run(() => cloudBackup(vault.encrypted));
+              }}
+            >
+              Back up to cloud
+            </button>
+          )}
         </div>
         <p role="status">{message}</p>
         {vault.entries.map(

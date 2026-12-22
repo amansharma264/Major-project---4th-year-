@@ -52,8 +52,12 @@ export default function UsbAction({ nonce, onKey }) {
           ? 'Press C to release the file key or D to cancel.'
           : 'Enter your PIN on the keypad, then press #. D cancels.',
       );
-      const challenge = nonce || (await (await auth({ start: true })).json()).nonce;
-      const reply = await device.current.send(nonce ? 'fileKey' : 'login', { nonce: challenge });
+      const challengeData = nonce ? { nonce } : await (await auth({ start: true })).json();
+      const challenge = challengeData.nonce;
+      const reply = await device.current.send(nonce ? 'fileKey' : 'login', {
+        nonce: challenge,
+        cloud: !!challengeData.cloud,
+      });
       if (nonce && reply.result === 'approved' && /^[a-f0-9]{64}$/.test(reply.key))
         await onKey(reply.key);
       else if (!nonce && reply.result === 'signed')

@@ -59,7 +59,7 @@ export async function openDevice(onDisconnect) {
         pending = { id, resolve, reject };
         timer = setTimeout(
           () => reject(new Error('No reply. Press A on the physical keypad, then refresh status.')),
-          action === 'status' ? 2500 : 32000,
+          action === 'status' ? 2500 : ['test', 'save'].includes(action) ? 50000 : 32000,
         );
         const writer = port.writable.getWriter();
         writer

@@ -1,8 +1,10 @@
+import { cloud, hosted } from '@/lib/cloud';
 import { NextResponse } from 'next/server';
 import { consumeUnlockTicket } from '@/lib/hardwareState';
 import { generateSessionToken, getSessionCookieOptions } from '@/lib/auth';
 
 export async function POST(request) {
+  if (hosted()) return cloud(request, 'login');
   try {
     const body = await request.json();
     const { ticket } = body;

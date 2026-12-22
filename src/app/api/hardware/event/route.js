@@ -1,8 +1,10 @@
+import { hosted } from '@/lib/cloudStore';
 import { NextResponse } from 'next/server';
 import { recordKeypadEvent } from '@/lib/hardwareState';
 import { readDevice } from '@/lib/device';
 
 export async function POST(request) {
+  if (hosted()) return new Response(null, { status: 404 });
   try {
     const device = await readDevice(request, 'event');
     if (!device) {

@@ -1,3 +1,4 @@
+import { cloud, hosted } from '@/lib/cloud';
 import { NextResponse } from 'next/server';
 import { recordHeartbeat, isLocked, getRemainingLockoutSeconds } from '@/lib/hardwareState';
 import { readDevice } from '@/lib/device';
@@ -5,6 +6,7 @@ import { emergencyLock } from '@/lib/hardwareState';
 import { revokeAll } from '@/lib/auth';
 
 export async function POST(request) {
+  if (hosted()) return cloud(request, 'heartbeat');
   try {
     const device = await readDevice(request, 'heartbeat');
     if (!device) {
@@ -33,5 +35,6 @@ export async function POST(request) {
 }
 
 export async function GET(request) {
+  if (hosted()) return new Response(null, { status: 405 });
   return POST(request);
 }

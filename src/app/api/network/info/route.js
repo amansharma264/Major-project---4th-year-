@@ -1,8 +1,10 @@
+import { hosted } from '@/lib/cloudStore';
 import { networkInterfaces } from 'node:os';
 import { NextResponse } from 'next/server';
 
 // The USB setup screen runs on the same computer as the local dashboard.
 export function GET(request) {
+  if (hosted()) return new Response(null, { status: 404 });
   const host = request.headers.get('host') || '';
   if (
     !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) ||

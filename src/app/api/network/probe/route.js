@@ -1,8 +1,10 @@
+import { cloud, hosted } from '@/lib/cloud';
 import { createHmac } from 'node:crypto';
 import { issueChallenge, legacyToken, pairedKey } from '@/lib/device';
 
 // Confirm the new server knows this device's token before sending any keypad traffic.
 export async function POST(request) {
+  if (hosted()) return cloud(request, 'probe');
   const challenge = request.headers.get('x-vault-challenge');
   if (!/^[a-f0-9]{32}$/.test(challenge ?? '')) return new Response(null, { status: 400 });
   const paired = request.headers.get('x-vault-version') === '2';

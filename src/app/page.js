@@ -5,6 +5,7 @@ import { encryptData, decryptData, generateSHA256, randomPassword } from '@/util
 import { hideDataInCanvas, extractDataFromCanvas } from '@/utils/stego';
 import { connectWallet, storeHashOnBlockchain } from '@/utils/web3';
 import HardwareLogin from '@/components/HardwareLogin';
+import CloudLogin from '@/components/CloudLogin';
 import { Dashboard, Overview, Specs, Audit } from '@/components/Dashboard';
 import VaultStore from '@/components/VaultStore';
 import VaultRetrieve from '@/components/VaultRetrieve';
@@ -18,10 +19,13 @@ export default function Home() {
   // Authentication & Hardware Security Gateway
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [mode, setMode] = useState(null);
+  const [armed, setArmed] = useState(false);
   useEffect(() => {
     const lockOnMount = async () => {
       try {
-        await fetch('/api/auth/logout', { method: 'POST' });
+        const res = await fetch('/api/auth/logout', { method: 'POST' });
+        if (res.ok) setMode(await res.json());
       } catch {
       } finally {
         setIsCheckingAuth(false);
@@ -39,10 +43,23 @@ export default function Home() {
         Connecting to vault…
       </main>
     );
-  if (!isAuthenticated) return <HardwareLogin onAuthenticated={() => setIsAuthenticated(true)} />;
+  if (!mode)
+    return (
+      <main className="gateway">
+        <p>Vault unavailable. Check the server or use the configured production address.</p>
+        <button className="btn" onClick={() => location.reload()}>
+          Retry
+        </button>
+      </main>
+    );
+  if (mode.cloud && !armed) return <CloudLogin account={mode.account} onReady={() => setArmed(true)} />;
+  if (!isAuthenticated)
+    return <HardwareLogin cloud={mode.cloud} onAuthenticated={() => setIsAuthenticated(true)} />;
   return (
     <Vault
+      cloud={mode.cloud}
       onLock={() => {
+        setArmed(false);
         setIsCheckingAuth(true);
         setIsAuthenticated(false);
         fetch('/api/auth/logout', { method: 'POST' })
@@ -78,7 +95,7 @@ function eventEntry(text) {
 }
 
 // Unmount the workspace on lock so drafts and recovered secrets stay session-local.
-function Vault({ onLock }) {
+function Vault({ onLock, cloud }) {
   const [hardware, setHardware] = useState({});
   const [minutes, setMinutes] = useState(5);
   const [grace, setGrace] = useState(0);
@@ -150,6 +167,10 @@ function Vault({ onLock }) {
       }
       try {
         const res = await fetch('/api/auth/status', { cache: 'no-store' });
+        if (cloud && !res.ok && !disposed) {
+          onLock();
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           if (disposed) return;
@@ -166,6 +187,10 @@ function Vault({ onLock }) {
           ]);
         }
       } catch {
+        if (cloud && !disposed) {
+          onLock();
+          return;
+        }
         if (!disposed) setHardware({});
       }
     };
@@ -175,7 +200,7 @@ function Vault({ onLock }) {
       disposed = true;
       clearInterval(interval);
     };
-  }, [onLock, grace]);
+  }, [onLock, grace, cloud]);
 
   useEffect(() => {
     const duration = minutes * 60000;
@@ -586,7 +611,7 @@ function Vault({ onLock }) {
       {activeTab === 'specs' && <Specs />}
       {activeTab === 'lab' && <Lab timings={timings} />}
       {activeTab === 'files' && <FileSecurity record={record} />}
-      {activeTab === 'manager' && <Manager record={record} copy={copy} />}
+      {activeTab === 'manager' && <Manager record={record} copy={copy} backups={hardware.backups} />}
       {activeTab === 'security' && (
         <SecurityCenter hardware={hardware} activity={activity} signal={signal} />
       )}

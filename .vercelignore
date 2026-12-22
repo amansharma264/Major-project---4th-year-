@@ -1,0 +1,9 @@
+.env*
+.git/
+.next/
+firmware/
+node_modules/
+tests/
+scripts/*
+!scripts/ledger.mjs
+public/ledger.json

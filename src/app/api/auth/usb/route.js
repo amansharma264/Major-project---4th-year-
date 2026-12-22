@@ -1,8 +1,10 @@
+import { cloud, hosted } from '@/lib/cloud';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { localBrowser, pairedKey } from '@/lib/device';
 import { usbChallenge, consumeUsb, recordVerification } from '@/lib/hardwareState';
 
 export async function POST(request) {
+  if (hosted()) return cloud(request, 'usb');
   const browser = request.cookies.get('vault_pending')?.value;
   const denied = () => new Response(null, { status: 403 });
   if (!browser || !localBrowser(request)) return denied();

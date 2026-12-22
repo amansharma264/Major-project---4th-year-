@@ -1,9 +1,10 @@
+import { hosted } from '@/lib/cloudStore';
 import { NextResponse } from 'next/server';
 import { recordHeartbeat, recordKeypadEvent, recordVerification } from '@/lib/hardwareState';
 import { localBrowser } from '@/lib/device';
 
 export async function POST(request) {
-  if (process.env.NODE_ENV !== 'development' || !localBrowser(request))
+  if (hosted() || process.env.NODE_ENV !== 'development' || !localBrowser(request))
     return new Response(null, { status: 404 });
   try {
     const body = await request.json();

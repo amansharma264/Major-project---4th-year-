@@ -1,8 +1,10 @@
+import { cloud, hosted } from '@/lib/cloud';
 import { NextResponse } from 'next/server';
 import { recordVerification } from '@/lib/hardwareState';
 import { readDevice } from '@/lib/device';
 
 export async function POST(request) {
+  if (hosted()) return cloud(request, 'submit');
   try {
     const device = await readDevice(request, 'submit');
     if (!device) return NextResponse.json({ success: false }, { status: 401 });

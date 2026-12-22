@@ -14,7 +14,7 @@ const results = {
   saved: 'Settings saved on the ESP32. Press D on the keypad to resume vault access.',
   scanned: 'Scan complete. Select a network or enter its name manually.',
   scan_failed: 'Scan failed. Retry or enter the network name manually.',
-  invalid: 'Check the SSID, password, private LAN address and port.',
+  invalid: 'Check the Wi-Fi details and LAN address or Vercel hostname (port 443, firmware 4).',
   wifi_failed: 'Wi-Fi connection failed. Check the network and password. Previous settings retained.',
   server_failed:
     'Could not verify the vault server. Check the LAN address, port, firewall and matching device token. Previous settings retained.',
@@ -49,8 +49,9 @@ function Settings({ onClose }) {
   const [networks, setNetworks] = useState([]);
   const [addresses, setAddresses] = useState([]);
   const [ssid, setSsid] = useState('');
-  const [host, setHost] = useState('');
-  const [port, setPort] = useState(location.port || '3000');
+  const vercel = location.hostname.endsWith('.vercel.app');
+  const [host, setHost] = useState(vercel ? location.hostname : '');
+  const [port, setPort] = useState(vercel ? '443' : location.port || '3000');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
@@ -123,7 +124,7 @@ function Settings({ onClose }) {
         const url = new URL(reply.url);
         setSsid(reply.ssid);
         setHost(url.hostname);
-        setPort(url.port || '80');
+        setPort(url.port || (url.protocol === 'https:' ? '443' : '80'));
       }
       if (reply.networks) setNetworks(reply.networks.filter((n) => n.ssid));
       if (reply.result === 'saved' && password.current) password.current.value = '';
@@ -191,7 +192,9 @@ function Settings({ onClose }) {
           )}
         </div>
       ) : (
-        <small>For USB, open localhost in desktop Chrome or Edge.</small>
+        <small>
+          Use desktop Chrome or Edge on localhost or HTTPS. Cloud connections require firmware 4.
+        </small>
       )}
       <div className={failed ? 'feedback failed' : 'feedback'} role="status">
         {busy
@@ -328,9 +331,20 @@ function Settings({ onClose }) {
                 />
               </label>
               <div className="row">
-                <label htmlFor="host">Server LAN IPv4</label>
-                <button className="link" type="button" onClick={detect}>
-                  Detect IP
+                <label htmlFor="host">LAN IPv4 or Vercel hostname</label>
+                <button
+                  className="link"
+                  type="button"
+                  onClick={
+                    vercel
+                      ? () => {
+                          setHost(location.hostname);
+                          setPort('443');
+                        }
+                      : detect
+                  }
+                >
+                  {vercel ? 'Use this cloud server' : 'Detect IP'}
                 </button>
               </div>
               {addresses.length > 1 && (
@@ -348,10 +362,13 @@ function Settings({ onClose }) {
                 required={!device.profiles}
                 value={host}
                 placeholder={device.profiles ? 'Blank for automatic discovery' : '192.168.1.20'}
-                onChange={(e) => setHost(e.target.value)}
+                onChange={(e) => {
+                  setHost(e.target.value);
+                  if (e.target.value.endsWith('.vercel.app')) setPort('443');
+                }}
               />
               <label>
-                HTTP port
+                Port (443 for Vercel HTTPS)
                 <input
                   required
                   type="number"

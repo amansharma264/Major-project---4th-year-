@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev":"node scripts/ledger.mjs",
-    "prebuild":"node scripts/ledger.mjs",
+    "predev": "node scripts/ledger.mjs",
+    "prebuild": "node scripts/ledger.mjs",
     "dev": "next dev -H 0.0.0.0",
     "build": "next build",
     "start": "next start",
@@ -13,9 +13,9 @@
   "dependencies": {
     "bonjour-service": "1.4.4",
     "crypto-js": "^4.2.0",
-    "ethers": "^6.17.0",
+    "ethers": "6.18.0",
     "lucide-react": "1.95.0",
-    "next": "16.3.0",
+    "next": "16.5.3",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

@@ -5,7 +5,7 @@ import { Brand, Icon, Shield, Status } from './VaultUI';
 import DeviceSettings from './DeviceSettings';
 import UsbAction from './UsbAction';
 
-export default function HardwareLogin({ onAuthenticated }) {
+export default function HardwareLogin({ onAuthenticated, cloud }) {
   const [hardwareState, setHardwareState] = useState({
     deviceConnected: false,
     pinLength: 0,
@@ -171,33 +171,38 @@ export default function HardwareLogin({ onAuthenticated }) {
     };
 
     // 1. Try Server-Sent Events (SSE)
-    try {
-      eventSource = new EventSource('/api/auth/stream');
+    if (!cloud)
+      try {
+        eventSource = new EventSource('/api/auth/stream');
 
-      eventSource.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          handleStateUpdate(data);
-        } catch {
-          // ignore malformed data
-        }
-      };
+        eventSource.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            handleStateUpdate(data);
+          } catch {
+            // ignore malformed data
+          }
+        };
 
-      eventSource.onerror = () => {
-        // Fallback to polling if SSE has any connection issue
-        if (!pollInterval) {
-          pollInterval = setInterval(fetchStatusFallback, 1000);
-        }
-      };
-    } catch {
-      // EventSource not supported or failed to construct
-      pollInterval = setInterval(fetchStatusFallback, 1000);
-    }
+        eventSource.onerror = () => {
+          // Fallback to polling if SSE has any connection issue
+          if (!pollInterval) {
+            pollInterval = setInterval(fetchStatusFallback, 1000);
+          }
+        };
+      } catch {
+        // EventSource not supported or failed to construct
+        pollInterval = setInterval(fetchStatusFallback, 1000);
+      }
 
     // 2. Initial state & polling fallback function
     const fetchStatusFallback = async () => {
       try {
         const res = await fetch('/api/auth/status', { cache: 'no-store' });
+        if (cloud && res.status === 401 && isMounted && !consumedTicketsRef.current.size) {
+          location.reload();
+          return;
+        }
         if (res.ok) {
           const data = await res.json();
           if (data.hardware) {
@@ -210,14 +215,14 @@ export default function HardwareLogin({ onAuthenticated }) {
     };
 
     fetchStatusFallback();
-    pollInterval = setInterval(fetchStatusFallback, 1200);
+    pollInterval = setInterval(fetchStatusFallback, cloud ? 2500 : 1200);
 
     return () => {
       isMounted = false;
       if (eventSource) eventSource.close();
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, []);
+  }, [cloud]);
 
   const { locked, deviceConnected, pinLength, lockoutRemaining } = hardwareState;
   const count = simulatorOpen ? simulatedPin.length : pinLength;
@@ -267,10 +272,13 @@ export default function HardwareLogin({ onAuthenticated }) {
         )}
         {hardwareState.paired === false && !unlockSuccess && (
           <p className="pending">
-            Open localhost on the vault computer and refresh this tab to receive the next unlock.
+            {cloud
+              ? 'Sign in again to receive an unlock.'
+              : 'Open localhost on the vault computer and refresh this tab to receive the next unlock.'}
           </p>
         )}
-        {process.env.NODE_ENV === 'development' && (
+        {cloud && <p>Cloud · Step 2 of 2. Submit the PIN with #. Digits stay on the board.</p>}
+        {!cloud && process.env.NODE_ENV === 'development' && (
           <div className="simulator">
             <button
               className="btn"
