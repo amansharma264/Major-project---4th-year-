@@ -32,9 +32,13 @@ export default function VaultRetrieve({
             }
           }}
         />
-        <button className="btn primary submit" onClick={() => decrypt(extractedCipher)}>
+        <button
+          className="btn primary submit"
+          disabled={extractionStatus === 'working'}
+          onClick={() => decrypt(extractedCipher)}
+        >
           <Icon name="key" />
-          Decrypt
+          {extractionStatus === 'working' ? 'Decrypting…' : 'Decrypt'}
         </button>
       </section>
       <section className="panel stack">

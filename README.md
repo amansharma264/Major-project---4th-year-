@@ -40,7 +40,7 @@ Audit:   SHA-256 hash ──▶ verifyHash() ──▶ exists / timestamp / owne
 
 | Layer | Goal | Implementation |
 |-------|------|----------------|
-| **L1 Cryptography** | Confidentiality | `CryptoJS.AES` (passphrase-based AES-256) + `CryptoJS.SHA256` in `src/utils/crypto.js` |
+| **L1 Cryptography** | Confidentiality and payload authentication | Web Crypto AES-256-GCM, PBKDF2-SHA256, CryptoJS for legacy reads and SHA-256 |
 | **L2 Steganography** | Covertness | Red-channel LSB embed/extract on `<canvas>` in `src/utils/stego.js`, `||END||` delimiter |
 | **L3 Web3 Ledger** | Immutability / authenticity | `contracts/PasswordLedger.sol` (`registerHash` / `verifyHash`), `ethers` BrowserProvider + MetaMask in `src/utils/web3.js` |
 
@@ -109,16 +109,23 @@ npm run lint   # eslint
 
 Use the existing keypad and OLED. **One firmware update is required** before the device understands setup commands. Configuration does not change the vault PIN or the encryption format.
 
-1. Match `ESP32_DEVICE_TOKEN` in the sketch to the server's `.env.local`. Without a saved profile, the board waits for setup without joining a network. A previously saved profile reconnects in the background.
+1. For a new installation, supply a four-digit `VAULT_INITIAL_PIN` through a private process environment and run `node scripts/setup-device.mjs` from the project root. This generates `.env.local` and `firmware/ESP32_Vault/DeviceSecrets.h`. Keep both private and backed up together. The setup script does not replace an existing header. Existing v1 Wi-Fi profiles are read automatically. No network is joined until a profile exists.
 2. With PlatformIO installed, run `pio run -d firmware` from this project to compile for `esp32dev`. To flash, confirm the board's port, close the serial monitor and run `pio run -d firmware -t upload --upload-port COM3` (replace `COM3` if different). Alternatively open `firmware/ESP32_Vault/ESP32_Vault.ino` in Arduino IDE with the ESP32 core, ArduinoJson 7 and the libraries in `firmware/platformio.ini`.
-3. Start the dashboard with `npm run dev` and open `http://localhost:3000` on the computer. Use the actual port printed by Next.js. The ESP32 needs a **LAN-accessible** HTTP server on a trusted network. A preview listening on `127.0.0.1` alone is not reachable from the board. Allow the port on the private network and avoid guest networks with client isolation.
+3. Run `npm run build` then `npm start` and open `http://localhost:3000` on the computer. The ESP32 needs a **LAN-accessible** HTTP server on a trusted network. Allow the port on the private network and avoid guest networks with client isolation. Production announces `_triple-vault._tcp` via mDNS unless `VAULT_DISCOVERY=off`. The ESP32 verifies discovered servers using its pairing key. Enter a private IPv4 address if multicast is blocked.
+
+### Firmware 2.0 and sessions
+
+- Save up to five profiles. Saving an existing SSID replaces it and prioritizes it at boot. If Wi-Fi is unavailable the board cycles through stored profiles. Leave the server IP blank for discovery. If the saved server stops replying the board retries discovery on heartbeats. **Saved networks** lets you forget one profile or reconnect. Network reset clears all profiles but leaves the PIN intact.
+- **Wi-Fi settings → USB → Change keypad PIN** requires the current PIN and a different four-digit replacement, entered twice. Press **C** on the device within 15 seconds to confirm or **D** to cancel. PIN verification happens on the board for both online and offline use. The server receives a signed result rather than the PIN. The phone hotspot does not allow PIN changes.
+- Only the most recently opened local browser profile waiting for a login can redeem the next ticket. Keep one local dashboard open. Sessions use a single Node process and expire on restart, after 24 hours, or after the selected idle period (default five minutes). The simulator is limited to local development; production requires hardware.
+- During a v1 upgrade only, `VAULT_LEGACY_DEVICE=1` with the original `ESP32_DEVICE_TOKEN` and `VAULT_PIN` enables legacy requests. Remove these three settings and restart the server immediately after updating the board. Otherwise old requests remain accepted, even after an on-device PIN change.
 
 ### USB (desktop Chrome or Edge)
 
 - Choose **Wi-Fi settings → Connect USB** on the login page or dashboard and select the ESP32 serial port. Opening the port can reboot the board; wait for the PIN screen.
 - With no digits entered, press **A on the physical keypad**, then **Refresh status**. The virtual keypad cannot authorize setup.
 - Scan or type the 2.4 GHz SSID. Enter the password (8–63 bytes; leave blank only for open networks). Use **Detect IP** on localhost or enter the computer's private IPv4 address and port. Choose the adapter reachable from the ESP32, not a VPN or loopback address.
-- **Test connection** checks Wi-Fi and the vault server, then reconnects to the old network. **Save & connect** repeats the checks and stores a single profile on the ESP32 only after success. Click **Refresh status** for device IP and RSSI. Press **D** to resume PIN entry, then close the dialog.
+- **Test connection** checks Wi-Fi and the vault server, then reconnects to the old network. **Save & connect** repeats the checks and stores the profile on the ESP32 only after success. Click **Refresh status** for device IP and RSSI. Press **D** to resume PIN entry, then close the dialog.
 
 ### Phone or laptop (no USB)
 
@@ -150,7 +157,7 @@ npm run start
 npm run lint
 ```
 
-> No `.env` file is required for the current client-side flow. `src/lib/db.js` references `process.env.MONGODB_URI`, but it is never imported by any route/page — you can ignore it unless you wire up a database.
+> Provision local settings before starting the server (see ESP32 Wi-Fi setup). Run `node --test tests/vault.test.mjs` with Node 22.12+ for the compatibility and security checks.
 
 ---
 
@@ -233,7 +240,7 @@ Note: the UI hashes client-side via `generateSHA256()`; this route is currently 
 
 Be precise about what this demo does **not** provide:
 
-- **Passphrase AES, not password-hashing:** `CryptoJS.AES.encrypt(text, passphrase)` uses OpenSSL-style key derivation (no PBKDF2/scrypt/argon2 tuning exposed). There is no key storage or recovery — lose the passphrase and the payload is unrecoverable.
+- **File compatibility:** New `TS2:` payloads use AES-256-GCM with a random 12-byte IV and PBKDF2-SHA256 (600,000 iterations, random 16-byte salt). Legacy CryptoJS files remain readable without authentication guarantees. Older dashboards cannot read new files. Keep the master key separately; there is no key recovery.
 - **Fragile LSB channel:** only the red channel LSB is used (1 bit/px, ~12.5% byte efficiency). Any PNG recompression, resize, or format conversion (notably JPEG) destroys the payload. `||END||` is a plaintext sentinel, not authenticated framing.
 - **Hash target:** `SHA-256(stegoDataUrl)` hashes the base64 data-URL string, not raw pixel bytes — re-exporting the same pixels via a different encoder changes the hash.
 - **Ledger is stub-wired:** contract address is a placeholder; audit tab does not call `verifyHash()` on-chain; no network/chain-ID handling.
@@ -248,7 +255,7 @@ Be precise about what this demo does **not** provide:
 - [ ] Decide on `src/lib/db.js`: either add `mongoose` + `MONGODB_URI` and wire records to an API route, or delete it.
 - [ ] Capacity check before encrypt (currently after), JPEG rejection hardening, multi-channel / randomized LSB option.
 - [ ] Replace `||END||` with length-prefixed + HMAC-authenticated framing.
-- [ ] Use PBKDF2/Argon2 key derivation + explicit AES-GCM/CBC IV handling instead of CryptoJS passphrase mode.
+- [x] Use PBKDF2 and AES-GCM for new files.
 - [ ] Persist tx receipts, add Sepolia/testnet config, error handling for user-rejected transactions.
 - [ ] Tests (unit for crypto/stego, contract tests) and CI lint/build.
 

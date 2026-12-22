@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { encryptData, decryptData, generateSHA256 } from '@/utils/crypto';
+import { encryptData, decryptData, generateSHA256, randomPassword } from '@/utils/crypto';
 import { hideDataInCanvas, extractDataFromCanvas } from '@/utils/stego';
 import { connectWallet, storeHashOnBlockchain } from '@/utils/web3';
 import HardwareLogin from '@/components/HardwareLogin';
@@ -32,7 +32,17 @@ export default function Home() {
       </main>
     );
   if (!isAuthenticated) return <HardwareLogin onAuthenticated={() => setIsAuthenticated(true)} />;
-  return <Vault onLock={() => setIsAuthenticated(false)} />;
+  return (
+    <Vault
+      onLock={() => {
+        setIsCheckingAuth(true);
+        setIsAuthenticated(false);
+        fetch('/api/auth/logout', { method: 'POST' })
+          .catch(() => {})
+          .finally(() => setIsCheckingAuth(false));
+      }}
+    />
+  );
 }
 
 function eventEntry(text) {
@@ -44,7 +54,9 @@ function eventEntry(text) {
 
 // Unmount the workspace on lock so drafts and recovered secrets stay session-local.
 function Vault({ onLock }) {
-  const [hardwareOnline, setHardwareOnline] = useState(false);
+  const [hardware, setHardware] = useState({});
+  const [minutes, setMinutes] = useState(5);
+  const recovery = useRef(0);
   const [activity, setActivity] = useState(() => [eventEntry('Vault unlocked')]);
   function record(text) {
     const entry = eventEntry(text);
@@ -100,27 +112,72 @@ function Vault({ onLock }) {
 
   // Track Hardware Online Status while authenticated
   useEffect(() => {
+    let disposed = false;
     const checkHw = async () => {
       try {
         const res = await fetch('/api/auth/status', { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
-          setHardwareOnline(Boolean(data.hardware?.deviceConnected));
+          if (disposed) return;
+          if (!data.authenticated) {
+            onLock();
+            return;
+          }
+          setHardware(data.hardware);
         }
-      } catch {}
+      } catch {
+        if (!disposed) setHardware({});
+      }
     };
     checkHw();
     const interval = setInterval(checkHw, 3000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      disposed = true;
+      clearInterval(interval);
+    };
+  }, [onLock]);
+
+  useEffect(() => {
+    const duration = minutes * 60000;
+    let deadline = Date.now() + duration;
+    let timer;
+    const check = () => {
+      clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        onLock();
+      } else timer = setTimeout(check, remaining);
+    };
+    let lastSent = 0;
+    const touch = () => {
+      const now = Date.now();
+      if (now >= deadline) {
+        check();
+        return;
+      }
+      deadline = now + duration;
+      if (now - lastSent < 3000) return;
+      lastSent = now;
+      fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ minutes }),
+      }).catch(() => {});
+    };
+    const events = ['pointerdown', 'keydown', 'wheel', 'input'];
+    events.forEach((name) => window.addEventListener(name, touch));
+    document.addEventListener('visibilitychange', check);
+    touch();
+    check();
+    return () => {
+      clearTimeout(timer);
+      events.forEach((name) => window.removeEventListener(name, touch));
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [minutes, onLock]);
 
   // Handle Logout & Lock
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } catch {}
-    onLock();
-  };
+  const handleLogout = onLock;
 
   // Toast Notification Helper
   const showToast = (msg, type = 'info') => {
@@ -142,12 +199,7 @@ function Vault({ onLock }) {
 
   // Helper: Generate Random AES Key
   const generateRandomKey = () => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
-    let key = '';
-    for (let i = 0; i < 24; i++) {
-      key += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setSecretKey(key);
+    setSecretKey(randomPassword());
     showToast('Generated a new 24-character key.', 'info');
   };
 
@@ -171,6 +223,7 @@ function Vault({ onLock }) {
     ref.current = null;
   }
   function clearResult() {
+    recovery.current++;
     release(source);
     setExtractCarrierImage(null);
     setExtractedCipher('');
@@ -245,7 +298,7 @@ function Vault({ onLock }) {
 
     try {
       // Layer 1: AES-256 Encryption
-      const encrypted = encryptData(password, secretKey);
+      const encrypted = await encryptData(password, secretKey);
 
       // Layer 2: LSB Steganography
       const canvas = canvasRef.current;
@@ -335,7 +388,7 @@ function Vault({ onLock }) {
     });
   };
 
-  const decrypt = (extractedCipher) => {
+  const decrypt = async (extractedCipher) => {
     if (!extractedCipher) {
       showToast('Upload a valid stego-image first.', 'warning');
       return;
@@ -344,7 +397,10 @@ function Vault({ onLock }) {
       showToast('Please enter the AES Master Key.', 'warning');
       return;
     }
-    const decrypted = decryptData(extractedCipher, extractKey);
+    const attempt = ++recovery.current;
+    setExtractionStatus('working');
+    const decrypted = await decryptData(extractedCipher, extractKey);
+    if (attempt !== recovery.current) return;
     if (decrypted) {
       setExtractedSecret(decrypted);
       setExtractionStatus('success');
@@ -371,7 +427,7 @@ function Vault({ onLock }) {
     <Dashboard
       active={activeTab}
       go={setActiveTab}
-      online={hardwareOnline}
+      online={hardware.deviceConnected}
       wallet={walletAddress}
       connecting={isConnectingWallet}
       connect={handleConnectWallet}
@@ -387,6 +443,9 @@ function Vault({ onLock }) {
       )}
       {activeTab === 'overview' && (
         <Overview
+          hardware={hardware}
+          minutes={minutes}
+          setMinutes={setMinutes}
           go={setActiveTab}
           activity={activity}
           wallet={walletAddress}
@@ -426,7 +485,10 @@ function Vault({ onLock }) {
           handleExtractSecret={handleExtractSecret}
           clearResult={clearResult}
           extractKey={extractKey}
-          setExtractKey={setExtractKey}
+          setExtractKey={(value) => {
+            recovery.current++;
+            setExtractKey(value);
+          }}
           extractedCipher={extractedCipher}
           setExtractedSecret={setExtractedSecret}
           setExtractionStatus={setExtractionStatus}

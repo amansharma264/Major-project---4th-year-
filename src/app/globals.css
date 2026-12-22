@@ -997,3 +997,51 @@ body:has(.settings[open]) {
     transition: none;
   }
 }
+.diagnostics {
+  margin-top: 22px;
+}
+.diagnostics dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.diagnostics dd {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}
+.diagnostics dt,
+.diagnostics p {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 8px 0;
+}
+.idle {
+  margin-top: 18px;
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+}
+.idle select {
+  background: var(--well);
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.generator[open],
+.generator .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.88rem;
+}
+.generator[open] {
+  flex-direction: column;
+}
+.generator input[type='checkbox'] {
+  display: inline-block;
+  width: auto;
+  accent-color: var(--jade);
+}
+.generator input[type='range'] {
+  accent-color: var(--jade);
+}

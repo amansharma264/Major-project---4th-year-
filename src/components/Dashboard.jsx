@@ -125,7 +125,8 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
     </div>
   );
 }
-export function Overview({ go, activity, wallet, status }) {
+export function Overview({ go, activity, wallet, status, hardware, minutes, setMinutes }) {
+  const info = hardware.deviceConnected && hardware.diagnostics;
   const states = [
     'Ready',
     'Ready',
@@ -204,8 +205,49 @@ export function Overview({ go, activity, wallet, status }) {
             ))}
           </ol>
           <small>Activity clears when you lock the vault.</small>
+          <label className="row idle">
+            Lock when inactive
+            <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+              {[1, 3, 5, 10, 15].map((n) => (
+                <option key={n} value={n}>
+                  {n} min
+                </option>
+              ))}
+            </select>
+          </label>
         </section>
       </div>
+      <section className="panel diagnostics">
+        <div className="row">
+          <h2>Device diagnostics</h2>
+          <Status online={hardware.deviceConnected} />
+        </div>
+        {info ? (
+          <dl>
+            {Object.entries({
+              'Wi-Fi': info.ssid,
+              Signal: `${info.rssi} dBm`,
+              'Device IP': hardware.ip,
+              Uptime: `${Math.floor(info.uptime / 3600)}h ${Math.floor(info.uptime / 60) % 60}m`,
+              'Free heap': `${Math.round(info.heap / 1024)} KB`,
+              Firmware: info.version,
+              'Saved networks': info.profiles,
+              'Last heartbeat': new Date(hardware.lastHeartbeat).toLocaleTimeString(),
+            }).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p>
+            {hardware.deviceConnected
+              ? 'Detailed readings require ESP32 firmware 2.0.'
+              : 'Waiting for the ESP32 heartbeat. Check Wi-Fi settings or exit setup with D.'}
+          </p>
+        )}
+      </section>
     </>
   );
 }

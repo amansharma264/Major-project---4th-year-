@@ -1,4 +1,54 @@
 import { Secret, Upload, Preview, Data, Icon } from './VaultUI';
+import { useState } from 'react';
+import { groups, randomPassword } from '@/utils/crypto';
+
+function Generator({ apply }) {
+  const [length, setLength] = useState(20);
+  const [enabled, setEnabled] = useState(Object.keys(groups));
+  return (
+    <details className="generator">
+      <summary>Generate a password</summary>
+      <label>
+        Length: {length}
+        <input
+          type="range"
+          min="12"
+          max="64"
+          value={length}
+          onChange={(e) => setLength(Number(e.target.value))}
+        />
+      </label>
+      <div className="row">
+        {Object.keys(groups).map((name) => (
+          <label key={name}>
+            <input
+              type="checkbox"
+              checked={enabled.includes(name)}
+              onChange={(e) =>
+                setEnabled(e.target.checked ? [...enabled, name] : enabled.filter((k) => k !== name))
+              }
+            />{' '}
+            {name}
+          </label>
+        ))}
+      </div>
+      <button
+        disabled={!enabled.length}
+        className="link"
+        onClick={() =>
+          apply(
+            randomPassword(
+              length,
+              enabled.map((k) => groups[k]),
+            ),
+          )
+        }
+      >
+        Use generated password
+      </button>
+    </details>
+  );
+}
 export default function VaultStore({
   sameCarrier,
   password,
@@ -44,6 +94,7 @@ export default function VaultStore({
           label="Secret"
           value={password}
           onChange={setPassword}
+          copy={copy}
           placeholder="Password or private text"
         />
         {password && (
@@ -54,6 +105,7 @@ export default function VaultStore({
             <span className={strength.text}>{strength.label}</span>
           </div>
         )}
+        <Generator apply={setPassword} />
         <div className="row">
           <h2>Master key</h2>
           <button className="link" onClick={generateRandomKey}>
