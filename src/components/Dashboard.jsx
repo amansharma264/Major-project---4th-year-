@@ -10,6 +10,7 @@ const pages = {
   specs: 'Security specs',
   security:'Security center',
   lab:'Steganography lab',
+  files:'File security',
 };
 const shortNames = ['Home', 'Store', 'Retrieve', 'Audit', 'Specs','Security','Lab','Files','Manager'];
 const layers = [

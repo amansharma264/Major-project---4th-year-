@@ -1,60 +1,32 @@
-// Convert text string to binary string
-function textToBin(text) {
-  return text
-    .split('')
-    .map(char => char.charCodeAt(0).toString(2).padStart(8, '0'))
-    .join('');
-}
-
-// Convert binary string back to text string
-function binToText(bin) {
-  let bytes = bin.match(/.{1,8}/g) || [];
-  return bytes.map(byte => String.fromCharCode(parseInt(byte, 2))).join('');
-}
-
-// LSB Embed: Hides ciphertext into carrier image
-export function hideDataInCanvas(canvas, secretText) {
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const data = imgData.data;
-
-  // Add delimiter '||END||' to know where secret stops
-  const fullPayload = secretText + '||END||';
-  const binaryPayload = textToBin(fullPayload);
-
-  if (binaryPayload.length > data.length / 4) {
-    throw new Error('Image too small to store this secret payload.');
+const end='||END||';
+export function hideDataInCanvas(canvas,text){
+  const payload=text+end;
+  if(payload.length*8>canvas.width*canvas.height)throw Error('Image too small to store this secret payload.');
+  const ctx=canvas.getContext('2d');
+  const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const data=frame.data;
+  for(let i=0;i<payload.length;i++){
+    const byte=payload.charCodeAt(i);
+    for(let k=0;k<8;k++){
+      const p=4*(8*i+k);
+      if(data[p+3]!==255)throw Error('Use an opaque PNG. Transparency can damage hidden bits.');
+      data[p]=(data[p]&254)|((byte>>(7-k))&1);
+    }
   }
-
-  for (let i = 0; i < binaryPayload.length; i++) {
-    // Modify LSB of Red channel (data[i * 4])
-    data[i * 4] = (data[i * 4] & 0xfe) | parseInt(binaryPayload[i], 10);
-  }
-
-  ctx.putImageData(imgData, 0, 0);
+  ctx.putImageData(frame,0,0);
   return canvas.toDataURL();
 }
 
-// LSB Extract: Extracts ciphertext from carrier stego-image
-export function extractDataFromCanvas(canvas) {
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const data = imgData.data;
-
-  let binaryPayload = '';
-  for (let i = 0; i < data.length; i += 4) {
-    binaryPayload += (data[i] & 1).toString();
-  }
-
-  // Convert binary to text in chunks
-  let extractedText = '';
-  for (let i = 0; i < binaryPayload.length; i += 8) {
-    const byte = binaryPayload.substring(i, i + 8);
-    const char = String.fromCharCode(parseInt(byte, 2));
-    extractedText += char;
-    if (extractedText.endsWith('||END||')) {
-      return extractedText.replace('||END||', '');
-    }
+export function extractDataFromCanvas(canvas){
+  const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+  const bytes=new Uint8Array(Math.floor(data.length/32));
+  for(let i=0;i<bytes.length;i++){
+    let byte=0;
+    for(let k=0;k<8;k++)byte=(byte<<1)|(data[32*i+4*k]&1);
+    if(byte<32||byte>126)return '';
+    bytes[i]=byte;
+    if(byte===124&&i>=6&&bytes[i-1]===124&&bytes[i-2]===68&&bytes[i-3]===78&&bytes[i-4]===69&&bytes[i-5]===124&&bytes[i-6]===124)
+      return new TextDecoder().decode(bytes.subarray(0,i-6));
   }
   return '';
 }

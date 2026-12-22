@@ -10,6 +10,7 @@ import VaultStore from '@/components/VaultStore';
 import VaultRetrieve from '@/components/VaultRetrieve';
 import {SecurityCenter} from '@/components/SecurityCenter';
 import Lab from '@/components/Lab';
+import FileSecurity from '@/components/FileSecurity';
 import Ledger from '@/components/Ledger';
 
 export default function Home() {
@@ -537,6 +538,7 @@ function Vault({ onLock }) {
       {activeTab==='audit'&&<Ledger input={auditHashInput} change={value=>{setAuditHashInput(value);setAuditResult(null)}} record={record}/>}
       {activeTab === 'specs' && <Specs />}
       {activeTab==='lab'&&<Lab timings={timings}/>}
+      {activeTab==='files'&&<FileSecurity record={record}/>}
       {activeTab==='security'&&<SecurityCenter hardware={hardware} activity={activity} signal={signal}/>}
     </Dashboard>
   );
