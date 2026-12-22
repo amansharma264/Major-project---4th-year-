@@ -45,15 +45,6 @@ const int BUZZER_PIN = 26;
 const int RED_LED = 27;
 const int GREEN_LED = 32;
 
-// ===== WI-FI & SERVER CREDENTIALS (PLACEHOLDERS) =====
-// Fill in your actual local Wi-Fi and server details:
-const char* WIFI_SSID     = "Sharma";          // <-- Replace with your Wi-Fi SSID
-const char* WIFI_PASSWORD = "engineer";      // <-- Replace with your Wi-Fi Password
-
-// Server Base URL:
-// Your laptop's hotspot IP address on port 3000:
-const char* VAULT_SERVER_URL = "http://172.18.187.70:3000";
-
 // Pre-shared device authentication token (must match ESP32_DEVICE_TOKEN in .env.local)
 const char* ESP32_DEVICE_TOKEN = "change_this_to_a_long_random_token";
 
@@ -133,6 +124,8 @@ void showMessage(
 }
 
 // ===== PIN ENTRY SCREEN =====
+bool hasNetworkProfile();
+
 void showEntry() {
   if (!oledAvailable) return;
   display.clearDisplay();
@@ -149,7 +142,7 @@ void showEntry() {
   display.drawLine(0, 12, 127, 12, SSD1306_WHITE);
 
   display.setCursor(0, 21);
-  display.println("ENTER 4-DIGIT PIN:");
+  display.println(!hasNetworkProfile() && enteredPassword.isEmpty() ? "Set up Wi-Fi below" : "ENTER 4-DIGIT PIN:");
 
   display.setTextSize(2);
   display.setCursor(20, 38);
@@ -341,42 +334,9 @@ void submitPinToServer(const String& pin) {
 // ===== WI-FI CONNECTION SETUP =====
 void connectWiFi() {
   loadNetwork();
-  showMessage("WI-FI", "Connecting to:", network.ssid.c_str());
-
   WiFi.mode(WIFI_STA);
   joinNetwork(network);
-
-  unsigned long startAttempt = millis();
-  int dotCount = 0;
-
-  // Try connecting for up to 12 seconds
-  while (WiFi.status() != WL_CONNECTED && millis() - startAttempt < 12000) {
-    delay(500);
-    Serial.print(".");
-    dotCount++;
-    if (oledAvailable) {
-      display.setCursor(dotCount * 8, 56);
-      display.print(".");
-      display.display();
-    }
-  }
-
-  Serial.println();
-
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.println("Wi-Fi Connected successfully!");
-    Serial.print("ESP32 IP Address: ");
-    Serial.println(WiFi.localIP());
-
-    String ipStr = WiFi.localIP().toString();
-    showMessage("CONNECTED!", "IP Address:", ipStr.c_str());
-    beep(80);
-    delay(1800);
-  } else {
-    Serial.println("Wi-Fi connection timed out. Proceeding in offline mode...");
-    showMessage("OFFLINE MODE", "Wi-Fi link failed", "Check credentials");
-    delay(2000);
-  }
+  Serial.println(hasNetworkProfile() ? "Joining saved Wi-Fi" : "Wi-Fi not configured. A: USB, B: hotspot.");
 }
 
 // ===== SETUP =====
@@ -401,7 +361,6 @@ void setup() {
       "Triple-Shield Vault",
       "Initializing Core..."
     );
-    delay(1200);
   } else {
     Serial.println("[WARNING] OLED display not detected (0x3C)! Continuing with Keypad & Wi-Fi only...");
   }
@@ -432,6 +391,12 @@ void loop() {
     return;
   }
 
+  static bool previouslyOnline = false;
+  const bool online = WiFi.status() == WL_CONNECTED;
+  if (online != previouslyOnline) {
+    previouslyOnline = online;
+    showEntry();
+  }
   // 2. Periodic Heartbeat to Server (every 3.5s)
   if (millis() - lastHeartbeatTime >= HEARTBEAT_INTERVAL) {
     lastHeartbeatTime = millis();
@@ -439,7 +404,7 @@ void loop() {
   }
 
   // 3. Wi-Fi Auto-Reconnection in background if dropped
-  if (WiFi.status() != WL_CONNECTED && (millis() - lastWiFiRetry >= WIFI_RETRY_INTERVAL)) {
+  if (hasNetworkProfile() && !online && (millis() - lastWiFiRetry >= WIFI_RETRY_INTERVAL)) {
     lastWiFiRetry = millis();
     Serial.println("[WIFI] Attempting Wi-Fi auto-reconnection...");
     WiFi.reconnect();

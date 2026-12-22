@@ -109,7 +109,7 @@ npm run lint   # eslint
 
 Use the existing keypad and OLED. **One firmware update is required** before the device understands setup commands. Configuration does not change the vault PIN or the encryption format.
 
-1. Match `ESP32_DEVICE_TOKEN` in the sketch to the server's `.env.local`. The existing Wi-Fi and server constants are fallback defaults. Avoid committing personal credentials. The board uses the saved profile until you reset it.
+1. Match `ESP32_DEVICE_TOKEN` in the sketch to the server's `.env.local`. Without a saved profile, the board waits for setup without joining a network. A previously saved profile reconnects in the background.
 2. With PlatformIO installed, run `pio run -d firmware` from this project to compile for `esp32dev`. To flash, confirm the board's port, close the serial monitor and run `pio run -d firmware -t upload --upload-port COM3` (replace `COM3` if different). Alternatively open `firmware/ESP32_Vault/ESP32_Vault.ino` in Arduino IDE with the ESP32 core, ArduinoJson 7 and the libraries in `firmware/platformio.ini`.
 3. Start the dashboard with `npm run dev` and open `http://localhost:3000` on the computer. Use the actual port printed by Next.js. The ESP32 needs a **LAN-accessible** HTTP server on a trusted network. A preview listening on `127.0.0.1` alone is not reachable from the board. Allow the port on the private network and avoid guest networks with client isolation.
 
@@ -124,7 +124,7 @@ Use the existing keypad and OLED. **One firmware update is required** before the
 
 Press **B** on the empty PIN screen. Join the temporary `Vault-…` hotspot with the random password on the OLED. Stay connected without internet. Open **http://192.168.4.1** and use the same scan, test and save controls. Enter the vault computer's address manually. If the hotspot switches channel when the ESP32 connects, rejoin it and refresh status before retrying. Press **D** to finish.
 
-Both modes pause keypad login and ordinary heartbeats and close after five minutes. **Device controls → Reset network** removes the saved profile and reboots using firmware defaults. Wi-Fi credentials travel over USB or the password-protected local hotspot, not through the Next.js API. Saved credentials are in device NVS, not encrypted by this sketch. The server probe checks the shared device token; existing LAN traffic still uses HTTP.
+Both modes pause keypad login and ordinary heartbeats and close after five minutes. **Device controls → Reset network** removes the saved profile and reboots without joining any network. Wi-Fi credentials travel over USB or the password-protected local hotspot, not through the Next.js API. Saved credentials are in device NVS, not encrypted by this sketch. The server probe checks the shared device token; existing LAN traffic still uses HTTP.
 
 ## Getting Started
 

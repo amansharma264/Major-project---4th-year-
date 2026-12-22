@@ -9,7 +9,10 @@
 struct Network {
   String ssid, password, url;
 };
-Network network = {WIFI_SSID, WIFI_PASSWORD, VAULT_SERVER_URL};
+Network network;
+bool hasNetworkProfile() {
+  return network.ssid.length() && network.url.length();
+}
 Preferences configStore;
 WebServer portal(80);
 bool storageReady = false, configuring = false, hotspot = false;
@@ -18,8 +21,11 @@ String serialLine, lastResult;
 const unsigned long SETUP_MS = 300000;
 
 void joinNetwork(const Network& n) {
-  WiFi.disconnect(false, false);
+  WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false, true);
+  if (n.ssid.isEmpty() || n.url.isEmpty()) return;
   delay(100);
+  WiFi.setAutoReconnect(true);
   WiFi.begin(n.ssid.c_str(), n.password.c_str());
 }
 
@@ -30,6 +36,8 @@ void loadNetwork() {
   if (!storageReady || !configStore.isKey("profile")) return;
   JsonDocument saved;
   if (deserializeJson(saved, configStore.getString("profile"))) return;
+  if (!saved["ssid"].is<const char*>() || !saved["password"].is<const char*>() ||
+      !saved["url"].is<const char*>()) return;
   network = {saved["ssid"].as<String>(), saved["password"].as<String>(),
              saved["url"].as<String>()};
 }

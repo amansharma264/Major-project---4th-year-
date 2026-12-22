@@ -21,7 +21,7 @@ output{position:sticky;top:0;background:#0b1017;padding:10px 0;z-index:1}
 <button value="test">Test without saving</button><button value="save">Save &amp; connect</button>
 <button type="button" id="refresh">Refresh status</button>
 <details><summary>Device controls</summary><button type="button" id="restart">Restart device</button>
-<button type="button" id="reset">Restore firmware network defaults</button></details>
+<button type="button" id="reset">Forget saved Wi-Fi and server</button></details>
 </fieldset></form>
 <script>
 const form=document.querySelector('form'),fields=form.elements,networks=document.querySelector('select');
@@ -40,7 +40,7 @@ async function run(action,initial=false){
   const data=await r.json();
   status.textContent=messages[data.result]||'Unexpected response.';
   document.querySelector('#info').textContent=data.connected?`${data.ssid} · ${data.ip} · ${data.rssi} dBm`:'Wi-Fi disconnected';
-  if(initial){const url=new URL(data.url);fields.ssid.value=data.ssid;fields.host.value=url.hostname;fields.port.value=url.port||80}
+  if(initial && data.url){const url=new URL(data.url);fields.ssid.value=data.ssid;fields.host.value=url.hostname;fields.port.value=url.port||80}
   if(data.networks){
     networks.replaceChildren(new Option('Select network…',''));
     for(const n of data.networks)if(n.ssid)networks.add(new Option(`${n.ssid} (${n.rssi} dBm)`,n.ssid));

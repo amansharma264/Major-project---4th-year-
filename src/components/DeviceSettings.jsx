@@ -84,7 +84,7 @@ function Settings({ onClose }) {
     if (busy) return;
     if (
       action === 'reset' &&
-      !confirm('Erase the saved network and restart with the firmware defaults?')
+      !confirm('Forget the saved Wi-Fi and server and restart in setup mode?')
     )
       return;
     if (action === 'restart' && !confirm('Restart the ESP32?')) return;
@@ -107,7 +107,7 @@ function Settings({ onClose }) {
         serial.current = link;
         setConnected(true);
         setMessage(
-          'Wait for the ESP32 to finish starting. Press A on the physical keypad, then refresh status.',
+          'Press A on the physical keypad now. When the OLED says USB setup, click Refresh status.',
         );
         return;
       }
@@ -204,7 +204,7 @@ function Settings({ onClose }) {
               ? `${device.ssid} · ${device.ip} · ${device.rssi} dBm`
               : 'Wi-Fi disconnected'}
             <br />
-            Saved server: {device.url}
+            Saved server: {device.url || 'Not configured'}
           </small>
           <form
             autoComplete="off"
