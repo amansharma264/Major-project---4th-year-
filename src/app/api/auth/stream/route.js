@@ -3,6 +3,7 @@ import { getPublicHardwareState } from '@/lib/hardwareState';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request) {
+  const browser = request.cookies.get('vault_pending')?.value;
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -19,7 +20,7 @@ export async function GET(request) {
       };
 
       // Immediate payload on connect
-      sendEvent(getPublicHardwareState());
+      sendEvent(getPublicHardwareState(browser));
 
       // Periodic stream interval every 600ms
       const interval = setInterval(() => {
@@ -27,7 +28,7 @@ export async function GET(request) {
           clearInterval(interval);
           return;
         }
-        sendEvent(getPublicHardwareState());
+        sendEvent(getPublicHardwareState(browser));
       }, 600);
 
       request.signal.addEventListener('abort', () => {
@@ -37,14 +38,14 @@ export async function GET(request) {
           controller.close();
         } catch {}
       });
-    }
+    },
   });
 
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive'
-    }
+      Connection: 'keep-alive',
+    },
   });
 }

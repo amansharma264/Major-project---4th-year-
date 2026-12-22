@@ -9,13 +9,16 @@ export async function GET() {
     const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     const session = verifySessionToken(sessionCookie);
 
-    const hardwareState = getPublicHardwareState();
+    const hardwareState = getPublicHardwareState(
+      cookieStore.get('vault_pending')?.value,
+      Boolean(session),
+    );
 
     return NextResponse.json({
       success: true,
       authenticated: Boolean(session),
       session: session ? { issuedAt: session.issuedAt, expiresAt: session.expiresAt } : null,
-      hardware: hardwareState
+      hardware: hardwareState,
     });
   } catch (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

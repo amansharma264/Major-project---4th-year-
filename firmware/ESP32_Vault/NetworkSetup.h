@@ -1,5 +1,6 @@
 #pragma once
 #include <ArduinoJson.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WebServer.h>
 #include <mbedtls/md.h>
@@ -10,6 +11,12 @@ struct Network {
   String ssid, password, url;
 };
 Network network;
+constexpr int MAX_PROFILES = 5;
+Network profiles[MAX_PROFILES];
+int profileCount = 0, activeProfile = 0;
+Preferences pinStore;
+String serverReply, serverNonce;
+bool mdnsReady = false;
 bool hasNetworkProfile() {
   return network.ssid.length() && network.url.length();
 }
@@ -21,6 +28,10 @@ String serialLine, lastResult;
 const unsigned long SETUP_MS = 300000;
 
 void joinNetwork(const Network& n) {
+  if (mdnsReady) {
+    MDNS.end();
+    mdnsReady = false;
+  }
   WiFi.setAutoReconnect(false);
   WiFi.disconnect(false, true);
   if (n.ssid.isEmpty() || n.url.isEmpty()) return;
@@ -32,14 +43,66 @@ void joinNetwork(const Network& n) {
 void loadNetwork() {
   // Keep trial connections out of the Wi-Fi driver's persistent storage.
   WiFi.persistent(false);
+  pinStore.begin("vault-auth", false);
   storageReady = configStore.begin("vault-wifi", false);
   if (!storageReady || !configStore.isKey("profile")) return;
   JsonDocument saved;
   if (deserializeJson(saved, configStore.getString("profile"))) return;
-  if (!saved["ssid"].is<const char*>() || !saved["password"].is<const char*>() ||
-      !saved["url"].is<const char*>()) return;
-  network = {saved["ssid"].as<String>(), saved["password"].as<String>(),
-             saved["url"].as<String>()};
+  auto add = [](JsonVariantConst entry) {
+    if (profileCount >= MAX_PROFILES || !entry["ssid"].is<const char*>() ||
+        !entry["password"].is<const char*>() || !entry["url"].is<const char*>())
+      return;
+    profiles[profileCount++] = {entry["ssid"].as<String>(),
+                                entry["password"].as<String>(),
+                                entry["url"].as<String>()};
+  };
+  if (saved.is<JsonArray>())
+    for (JsonVariantConst entry : saved.as<JsonArrayConst>()) add(entry);
+  else
+    add(saved.as<JsonVariantConst>());  // v1 profile
+  network = profiles[0];
+}
+
+void rotateProfile() {
+  if (!profileCount) return;
+  activeProfile = (activeProfile + 1) % profileCount;
+  network = profiles[activeProfile];
+  joinNetwork(network);
+}
+
+String updateProfiles(const String& ssid, const Network* replacement) {
+  Network next[MAX_PROFILES];
+  int count = 0;
+  if (replacement) next[count++] = *replacement;
+  for (int i = 0; i < profileCount; i++) {
+    if (profiles[i].ssid == ssid) continue;
+    if (count == MAX_PROFILES) return "full";
+    next[count++] = profiles[i];
+  }
+  JsonDocument data;
+  JsonArray list = data.to<JsonArray>();
+  for (int i = 0; i < count; i++) {
+    JsonObject item = list.add<JsonObject>();
+    item["ssid"] = next[i].ssid;
+    item["password"] = next[i].password;
+    item["url"] = next[i].url;
+  }
+  String json;
+  serializeJson(data, json);
+  if (!storageReady || data.overflowed() ||
+      configStore.putString("profile", json) != json.length())
+    return "storage_failed";
+  activeProfile = 0;
+  for (int i = 0; i < MAX_PROFILES; i++) {
+    profiles[i] = next[i];
+    if (!replacement && i < count && next[i].ssid == network.ssid)
+      activeProfile = i;
+  }
+  profileCount = count;
+  bool reconnect = !replacement && network.ssid == ssid;
+  network = profiles[activeProfile];
+  if (reconnect) joinNetwork(network);
+  return replacement ? "saved" : "forgotten";
 }
 
 String hexBytes(const uint8_t* data, size_t count) {
@@ -53,25 +116,78 @@ String hexBytes(const uint8_t* data, size_t count) {
   return text;
 }
 
+String tag(const String& payload) {
+  uint8_t proof[32];
+  if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+                      (const uint8_t*)PAIRING_KEY, strlen(PAIRING_KEY),
+                      (const uint8_t*)payload.c_str(), payload.length(),
+                      proof) != 0)
+    return "";
+  return hexBytes(proof, 32);
+}
+
+bool verifyLocalPin(const String& pin) {
+  String expected = pinStore.getString("pin", INITIAL_PIN_TAG);
+  return expected.length() == 64 && tag("pin:" + pin) == expected;
+}
+
 bool probeServer(const String& url) {
-  uint8_t random[16], proof[32];
+  uint8_t random[16];
   esp_fill_random(random, sizeof(random));
   String challenge = hexBytes(random, sizeof(random));
-  String payload = "vault-setup:" + challenge;
-  if (mbedtls_md_hmac(
-          mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
-          (const uint8_t*)ESP32_DEVICE_TOKEN, strlen(ESP32_DEVICE_TOKEN),
-          (const uint8_t*)payload.c_str(), payload.length(), proof) != 0)
-    return false;
   HTTPClient http;
   http.setConnectTimeout(3500);
   http.setTimeout(5000);
   if (!http.begin(url + "/api/network/probe")) return false;
+  const char* headers[] = {"X-Vault-Nonce"};
+  http.collectHeaders(headers, 1);
   http.addHeader("X-Vault-Challenge", challenge);
-  bool valid = http.POST("{}") == 200 && http.getSize() <= 64 &&
-               http.getString() == hexBytes(proof, 32);
+  http.addHeader("X-Vault-Version", "2");
+  int status = http.POST("{}");
+  serverNonce = http.header("X-Vault-Nonce");
+  bool valid =
+      status == 200 && serverNonce.length() == 32 && http.getSize() <= 64 &&
+      http.getString() == tag("vault-setup:" + challenge + serverNonce);
   http.end();
   return valid;
+}
+
+bool discover(String& url) {
+  if (!mdnsReady) mdnsReady = MDNS.begin("triple-shield-esp32");
+  if (!mdnsReady) return false;
+  int count = MDNS.queryService("triple-vault", "tcp");
+  for (int i = 0; i < count && i < 3; i++) {
+    String candidate =
+        "http://" + MDNS.IP(i).toString() + ":" + String(MDNS.port(i));
+    if (probeServer(candidate)) {
+      url = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+
+int postDevice(const String& action, const String& payload) {
+  static unsigned long lastDiscovery = 0;
+  if (!probeServer(network.url)) {
+    if (action != "heartbeat" ||
+        (lastDiscovery && millis() - lastDiscovery < 30000))
+      return -1;
+    lastDiscovery = millis();
+    if (!discover(network.url)) return -1;
+    profiles[activeProfile].url = network.url;
+  }
+  HTTPClient http;
+  if (!http.begin(network.url + "/api/hardware/" + action)) return -1;
+  http.setTimeout(3000);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("X-Vault-Nonce", serverNonce);
+  http.addHeader("X-Vault-Signature",
+                 tag(action + ":" + serverNonce + ":" + payload));
+  int status = http.POST(payload);
+  serverReply = status > 0 ? http.getString() : "";
+  http.end();
+  return status;
 }
 
 bool privateAddress(const String& text) {
@@ -88,7 +204,7 @@ String tryNetwork(JsonDocument& request, bool save) {
   int port = request["port"] | 0;
   if (!ssid.length() || ssid.length() > 32 ||
       (password.length() && password.length() < 8) || password.length() > 63 ||
-      !privateAddress(host) || port < 1 || port > 65535)
+      (host.length() && !privateAddress(host)) || port < 1 || port > 65535)
     return "invalid";
   Network trial = {ssid, password, "http://" + host + ":" + String(port)};
   joinNetwork(trial);
@@ -97,27 +213,52 @@ String tryNetwork(JsonDocument& request, bool save) {
   String result = "wifi_failed";
   if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == ssid) {
     result = "server_failed";
-    if (probeServer(trial.url)) {
+    if (host.length() ? probeServer(trial.url) : discover(trial.url)) {
       result = "tested";
       if (save) {
-        JsonDocument data;
-        data["ssid"] = ssid;
-        data["password"] = password;
-        data["url"] = trial.url;
-        String json;
-        serializeJson(data, json);
-        // A single NVS value ensures a failed update never mixes two profiles.
-        if (!storageReady ||
-            configStore.putString("profile", json) != json.length())
-          result = "storage_failed";
-        else {
-          network = trial;
-          return "saved";
-        }
+        result = updateProfiles(ssid, &trial);
+        if (result == "saved") return result;
       }
     }
   }
   joinNetwork(network);
+  return result;
+}
+
+String changePin(JsonDocument& request) {
+  if (hotspot || !oledAvailable || locked) return "invalid";
+  String current = request["current"] | "", next = request["next"] | "";
+  if (current.length() != 4 || next.length() != 4 || next == current)
+    return "invalid";
+  for (int i = 0; i < 4; i++)
+    if (!isDigit(next[i]) || !isDigit(current[i])) return "invalid";
+  if (!verifyLocalPin(current)) {
+    if (++wrongAttempts >= MAX_ATTEMPTS) {
+      locked = true;
+      lockStart = millis();
+      configuring = false;
+      showMessage("LOCKED", "Wait 30 seconds", "");
+    }
+    return "pin_failed";
+  }
+  showMessage("PIN change", "C: confirm change", "D: cancel");
+  unsigned long start = millis();
+  String result = "cancelled";
+  while (millis() - start < 15000) {
+    char key = keypad.getKey();
+    if (key == 'D') break;
+    if (key == 'C') {
+      String verifier = tag("pin:" + next);
+      result =
+          verifier.length() == 64 && pinStore.putString("pin", verifier) == 64
+              ? "changed"
+              : "storage_failed";
+      wrongAttempts = 0;
+      break;
+    }
+    delay(5);
+  }
+  showMessage("USB setup", "D: return to vault", "");
   return result;
 }
 
@@ -130,6 +271,13 @@ String setupCommand(const String& line) {
   reply["id"] = input["id"] | 0;
   if (action == "status") {
     reply["result"] = lastResult;
+  } else if (action == "pin") {
+    reply["result"] = changePin(input);
+  } else if (action == "forget") {
+    reply["result"] = updateProfiles(input["ssid"] | "", nullptr);
+  } else if (action == "reconnect") {
+    joinNetwork(network);
+    reply["result"] = "reconnecting";
   } else if (action == "scan") {
     JsonArray networks = reply["networks"].to<JsonArray>();
     int count = WiFi.scanNetworks();
@@ -153,6 +301,9 @@ String setupCommand(const String& line) {
   } else
     reply["result"] = "invalid";
   reply["url"] = network.url;
+  reply["version"] = "2.0";
+  JsonArray names = reply["profiles"].to<JsonArray>();
+  for (int i = 0; i < profileCount; i++) names.add(profiles[i].ssid);
   reply["ssid"] = network.ssid;
   reply["connected"] = WiFi.status() == WL_CONNECTED;
   if (WiFi.status() == WL_CONNECTED) {

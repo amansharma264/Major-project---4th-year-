@@ -1,17 +1,15 @@
 import { NextResponse } from 'next/server';
-import { recordKeypadEvent, getDeviceToken } from '@/lib/hardwareState';
+import { recordKeypadEvent } from '@/lib/hardwareState';
+import { readDevice } from '@/lib/device';
 
 export async function POST(request) {
   try {
-    const token = request.headers.get('x-esp32-token') || request.headers.get('authorization')?.replace('Bearer ', '');
-    const expectedToken = getDeviceToken();
-
-    if (!token || token !== expectedToken) {
+    const device = await readDevice(request, 'event');
+    if (!device) {
       return NextResponse.json({ success: false, error: 'Unauthorized hardware' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { event, count } = body;
+    const { event, count } = device.data;
 
     if (event === 'digit') {
       recordKeypadEvent('digit', count);

@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
+import { SESSION_COOKIE_NAME, verifySessionToken, touchSession } from '@/lib/auth';
+import { localBrowser } from '@/lib/device';
+
+export async function POST(request) {
+  if (!localBrowser(request)) return new Response(null, { status: 403 });
+  const body = await request.json().catch(() => null);
+  const ok = touchSession(request.cookies.get(SESSION_COOKIE_NAME)?.value, body?.minutes);
+  return new Response(null, { status: ok ? 204 : 401 });
+}
 
 export async function GET() {
   try {
@@ -12,7 +20,7 @@ export async function GET() {
       return NextResponse.json({
         authenticated: true,
         issuedAt: session.issuedAt,
-        expiresAt: session.expiresAt
+        expiresAt: session.expiresAt,
       });
     }
 

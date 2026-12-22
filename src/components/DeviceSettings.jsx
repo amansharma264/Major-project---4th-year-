@@ -3,6 +3,12 @@ import { Wifi, X, Usb, RefreshCw } from 'lucide-react';
 import { openDevice } from '@/utils/serial';
 
 const results = {
+  forgotten: 'Network removed.',
+  reconnecting: 'Reconnecting. Refresh status in a few seconds.',
+  full: 'Five networks are already saved. Forget one first.',
+  changed: 'Device PIN changed for online and offline use. Press D to exit.',
+  cancelled: 'PIN change cancelled.',
+  pin_failed: 'Incorrect current PIN. Three failures lock the device.',
   ready: 'Setup authorized. Select a 2.4 GHz network.',
   tested: 'Wi-Fi and server verified. The previous connection was restored. Save to apply.',
   saved: 'Settings saved on the ESP32. Press D on the keypad to resume vault access.',
@@ -80,12 +86,9 @@ function Settings({ onClose }) {
     }
   }
 
-  async function run(action) {
+  async function run(action, options = {}) {
     if (busy) return;
-    if (
-      action === 'reset' &&
-      !confirm('Forget the saved Wi-Fi and server and restart in setup mode?')
-    )
+    if (action === 'reset' && !confirm('Forget the saved Wi-Fi and server and restart in setup mode?'))
       return;
     if (action === 'restart' && !confirm('Restart the ESP32?')) return;
     setBusy(action);
@@ -115,7 +118,7 @@ function Settings({ onClose }) {
       const fields = writing
         ? { ssid, password: password.current.value, host: host.trim(), port: Number(port) }
         : {};
-      const reply = await serial.current.send(action, fields);
+      const reply = await serial.current.send(action, { ...fields, ...options });
       if (!device && reply.url) {
         const url = new URL(reply.url);
         setSsid(reply.ssid);
@@ -192,9 +195,11 @@ function Settings({ onClose }) {
       )}
       <div className={failed ? 'feedback failed' : 'feedback'} role="status">
         {busy
-          ? busy === 'connect'
-            ? 'Choose the ESP32 serial port…'
-            : 'Waiting for the ESP32…'
+          ? busy === 'pin'
+            ? 'Press C on the physical keypad within 15 seconds to confirm. D cancels.'
+            : busy === 'connect'
+              ? 'Choose the ESP32 serial port…'
+              : 'Waiting for the ESP32…'
           : message}
       </div>
       {device && (
@@ -206,6 +211,71 @@ function Settings({ onClose }) {
             <br />
             Saved server: {device.url || 'Not configured'}
           </small>
+          {device.profiles && (
+            <>
+              <details>
+                <summary>Saved networks ({device.profiles.length}/5)</summary>
+                {device.profiles.map((name) => (
+                  <div className="row" key={name}>
+                    {name}
+                    <button
+                      className="link"
+                      disabled={!!busy}
+                      onClick={() => {
+                        if (confirm(`Forget ${name}?`)) run('forget', { ssid: name });
+                      }}
+                    >
+                      Forget
+                    </button>
+                  </div>
+                ))}
+                <button
+                  className="link"
+                  disabled={!!busy || !device.profiles.length}
+                  onClick={() => run('reconnect')}
+                >
+                  Reconnect now
+                </button>
+              </details>
+              <details>
+                <summary>Change keypad PIN</summary>
+                <form
+                  autoComplete="off"
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const { current, next, repeat } = Object.fromEntries(new FormData(form));
+                    if (next !== repeat || current === next) {
+                      setFailed(true);
+                      setMessage('Choose a different PIN and repeat it exactly.');
+                      return;
+                    }
+                    form.reset();
+                    run('pin', { current, next });
+                  }}
+                >
+                  {['current', 'next', 'repeat'].map((field, i) => (
+                    <label key={field}>
+                      {['Current PIN', 'New PIN', 'Repeat new PIN'][i]}
+                      <input
+                        required
+                        type="password"
+                        autoComplete="new-password"
+                        inputMode="numeric"
+                        name={field}
+                        maxLength={4}
+                        pattern="[0-9]{4}"
+                      />
+                    </label>
+                  ))}
+                  <button className="btn" disabled={!!busy}>
+                    Request PIN change
+                  </button>
+                </form>
+              </details>
+            </>
+          )}
           <form
             autoComplete="off"
             onSubmit={(e) => {
@@ -275,9 +345,9 @@ function Settings({ onClose }) {
               )}
               <input
                 id="host"
-                required
+                required={!device.profiles}
                 value={host}
-                placeholder="192.168.1.20"
+                placeholder={device.profiles ? 'Blank for automatic discovery' : '192.168.1.20'}
                 onChange={(e) => setHost(e.target.value)}
               />
               <label>

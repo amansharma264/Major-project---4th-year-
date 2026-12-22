@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
-import { recordHeartbeat, recordKeypadEvent, verifyHardwarePin, getDeviceToken } from '@/lib/hardwareState';
+import { recordHeartbeat, recordKeypadEvent, recordVerification } from '@/lib/hardwareState';
+import { localBrowser } from '@/lib/device';
 
 export async function POST(request) {
+  if (process.env.NODE_ENV !== 'development' || !localBrowser(request))
+    return new Response(null, { status: 404 });
   try {
     const body = await request.json();
     const { action, count, pin } = body;
-    const token = getDeviceToken();
 
     if (action === 'heartbeat') {
       recordHeartbeat('127.0.0.1 (Simulated ESP32)');
@@ -23,8 +25,11 @@ export async function POST(request) {
     }
 
     if (action === 'submit') {
-      const result = verifyHardwarePin(pin || '', token);
-      return NextResponse.json(result, { status: result.success ? 200 : (result.locked ? 429 : 403) });
+      const result = recordVerification(
+        body.demo === true || Boolean(process.env.VAULT_PIN && pin === process.env.VAULT_PIN),
+        'simulator',
+      );
+      return NextResponse.json(result, { status: result.success ? 200 : result.locked ? 429 : 403 });
     }
 
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });

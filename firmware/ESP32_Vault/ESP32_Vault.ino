@@ -45,11 +45,7 @@ const int BUZZER_PIN = 26;
 const int RED_LED = 27;
 const int GREEN_LED = 32;
 
-// Pre-shared device authentication token (must match ESP32_DEVICE_TOKEN in .env.local)
-const char* ESP32_DEVICE_TOKEN = "change_this_to_a_long_random_token";
-
-// Local fallback PIN if offline
-const char correctPassword[] = "2278";
+#include "DeviceSecrets.h"
 String enteredPassword = "";
 
 // ===== SECURITY SETTINGS =====
@@ -221,14 +217,6 @@ void accessDenied(int attemptsLeft = -1, bool isServerLocked = false) {
 void sendKeypadEvent(const char* eventType, int count = 0) {
   if (WiFi.status() != WL_CONNECTED) return;
 
-  HTTPClient http;
-  String url = network.url + "/api/hardware/event";
-
-  http.begin(url);
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("X-ESP32-Token", ESP32_DEVICE_TOKEN);
-  http.setTimeout(2500); // 2.5s non-blocking timeout
-
   String payload = "";
   if (strcmp(eventType, "digit") == 0) {
     payload = "{\"event\":\"digit\",\"count\":" + String(count) + "}";
@@ -236,39 +224,27 @@ void sendKeypadEvent(const char* eventType, int count = 0) {
     payload = "{\"event\":\"clear\"}";
   }
 
-  int httpCode = http.POST(payload);
-  if (httpCode > 0) {
-    Serial.printf("[EVENT] Sent '%s' event (HTTP %d)\n", eventType, httpCode);
-  } else {
-    Serial.printf("[EVENT] Event failed: %s\n", http.errorToString(httpCode).c_str());
-  }
-
-  http.end();
+  postDevice("event",payload);
 }
 
 // ===== SEND PERIODIC HEARTBEAT =====
 void sendHeartbeat() {
   if (WiFi.status() != WL_CONNECTED) return;
 
-  HTTPClient http;
-  String url = network.url + "/api/hardware/heartbeat";
-
-  http.begin(url);
-  http.addHeader("X-ESP32-Token", ESP32_DEVICE_TOKEN);
-  http.setTimeout(2000);
-
-  int httpCode = http.POST("{}");
-  if (httpCode > 0) {
-    // If server reports locked state, sync device lock
-    String response = http.getString();
-    if (response.indexOf("\"locked\":true") >= 0 && !locked) {
-      locked = true;
-      lockStart = millis();
-      showMessage("LOCKED!", "Server Lockdown", "Wait 30 seconds");
-    }
+  JsonDocument data;
+  data["version"]="2.0";
+  data["ssid"]=WiFi.SSID();
+  data["profiles"]=profileCount;
+  data["rssi"]=WiFi.RSSI();
+  data["uptime"]=millis()/1000;
+  data["heap"]=ESP.getFreeHeap();
+  String payload;
+  serializeJson(data,payload);
+  if (postDevice("heartbeat",payload)==200 && serverReply.indexOf("\"locked\":true")>=0 && !locked){
+    locked=true;
+    lockStart=millis();
+    showMessage("LOCKED!", "Server Lockdown", "Wait 30 seconds");
   }
-
-  http.end();
 }
 
 // ===== SUBMIT PIN TO NEXT.JS SERVER FOR VERIFICATION =====
@@ -276,7 +252,7 @@ void submitPinToServer(const String& pin) {
   if (WiFi.status() != WL_CONNECTED) {
     // Fallback: Local verification if Wi-Fi is disconnected
     Serial.println("[AUTH] Wi-Fi offline - verifying locally...");
-    if (pin.equals(correctPassword)) {
+    if (verifyLocalPin(pin)) {
       accessGranted();
     } else {
       accessDenied();
@@ -287,21 +263,11 @@ void submitPinToServer(const String& pin) {
   showMessage("SUBMITTING", "Verifying with", "Vault Server...");
   beep(60);
 
-  HTTPClient http;
-  String url = network.url + "/api/hardware/submit";
-
-  http.begin(url);
-  http.addHeader("Content-Type", "application/json");
-  http.addHeader("X-ESP32-Token", ESP32_DEVICE_TOKEN);
-  http.setTimeout(4500);
-
-  // Send PIN in POST payload - NEVER in URL query string, NEVER logged to Serial
-  String payload = "{\"pin\":\"" + pin + "\"}";
-  int httpCode = http.POST(payload);
-
+  const bool valid=verifyLocalPin(pin);
+  int httpCode=postDevice("submit",valid?"{\"verified\":true}":"{\"verified\":false}");
   Serial.printf("[AUTH] Submit HTTP response code: %d\n", httpCode);
 
-  if (httpCode == 200) {
+  if (httpCode == 200 && valid) {
     // Verification Successful!
     accessGranted();
   } else if (httpCode == 429) {
@@ -309,7 +275,7 @@ void submitPinToServer(const String& pin) {
     accessDenied(0, true);
   } else if (httpCode == 403) {
     // Wrong PIN - parse attempts left if available
-    String body = http.getString();
+    String body = serverReply;
     int attemptsLeft = -1;
     int idx = body.indexOf("\"attemptsLeft\":");
     if (idx >= 0) {
@@ -328,7 +294,7 @@ void submitPinToServer(const String& pin) {
     showEntry();
   }
 
-  http.end();
+
 }
 
 // ===== WI-FI CONNECTION SETUP =====
@@ -407,7 +373,7 @@ void loop() {
   if (hasNetworkProfile() && !online && (millis() - lastWiFiRetry >= WIFI_RETRY_INTERVAL)) {
     lastWiFiRetry = millis();
     Serial.println("[WIFI] Attempting Wi-Fi auto-reconnection...");
-    WiFi.reconnect();
+    rotateProfile();
   }
 
   // 4. Read Keypad

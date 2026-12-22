@@ -1,21 +1,15 @@
 import { NextResponse } from 'next/server';
-import { verifyHardwarePin } from '@/lib/hardwareState';
+import { recordVerification } from '@/lib/hardwareState';
+import { readDevice } from '@/lib/device';
 
 export async function POST(request) {
   try {
-    const token = request.headers.get('x-esp32-token') || request.headers.get('authorization')?.replace('Bearer ', '');
-    const body = await request.json();
-    const { pin } = body;
-
-    if (!pin) {
-      return NextResponse.json({ success: false, error: 'PIN is required' }, { status: 400 });
-    }
-
-    const result = verifyHardwarePin(pin, token);
-
-    if (result.error === 'UNAUTHORIZED_DEVICE') {
-      return NextResponse.json(result, { status: 401 });
-    }
+    const device = await readDevice(request, 'submit');
+    if (!device) return NextResponse.json({ success: false }, { status: 401 });
+    const valid = device.paired
+      ? device.data.verified === true
+      : Boolean(process.env.VAULT_PIN && device.data.pin === process.env.VAULT_PIN);
+    const result = recordVerification(valid);
 
     if (result.locked) {
       return NextResponse.json(result, { status: 429 });

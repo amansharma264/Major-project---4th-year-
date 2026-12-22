@@ -11,18 +11,21 @@ export async function POST(request) {
       return NextResponse.json({ success: false, error: 'Ticket is required' }, { status: 400 });
     }
 
-    const isValid = consumeUnlockTicket(ticket);
+    const isValid = consumeUnlockTicket(ticket, request.cookies.get('vault_pending')?.value);
     if (!isValid) {
-      return NextResponse.json({ success: false, error: 'Invalid, expired, or previously used unlock ticket' }, { status: 401 });
+      return NextResponse.json(
+        { success: false, error: 'Invalid, expired, or previously used unlock ticket' },
+        { status: 401 },
+      );
     }
 
     // Generate authenticated signed session token
-    const sessionToken = generateSessionToken({ source: 'esp32_hardware_keypad' });
+    const sessionToken = generateSessionToken({ source: isValid });
     const cookieOpts = getSessionCookieOptions(false);
 
     const response = NextResponse.json({
       success: true,
-      message: 'Vault session successfully authenticated'
+      message: 'Vault session successfully authenticated',
     });
 
     response.cookies.set(cookieOpts.name, sessionToken, cookieOpts);

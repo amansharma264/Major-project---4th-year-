@@ -85,11 +85,11 @@ export default function HardwareLogin({ onAuthenticated }) {
 
   const handleQuickUnlock = async () => {
     playBuzzer(1100, 0.15);
-    setSimulatedPin('2278');
+    setSimulatedPin('');
     await fetch('/api/hardware/simulate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'submit', pin: '2278' }),
+      body: JSON.stringify({ action: 'submit', demo: true }),
     }).catch(() => {});
   };
 
@@ -264,40 +264,47 @@ export default function HardwareLogin({ onAuthenticated }) {
             {authError}
           </p>
         )}
-        <div className="simulator">
-          <button
-            className="btn"
-            disabled={isVerifyingTicket}
-            aria-expanded={simulatorOpen}
-            onClick={() => setSimulatorOpen(!simulatorOpen)}
-          >
-            <Icon name="keypad" />
-            {simulatorOpen ? 'Close virtual keypad' : 'Open virtual keypad'}
-          </button>
-          {simulatorOpen && (
-            <fieldset disabled={locked || isVerifyingTicket}>
-              <div className="row">
-                <strong>Simulator</strong>
-                <button className="link" onClick={handleQuickUnlock}>
-                  Quick unlock
-                </button>
-              </div>
-              <div className="keys">
-                {'123A456B789C*0#D'.split('').map((key) => (
-                  <button
-                    className={key === '#' ? 'btn primary' : 'btn'}
-                    key={key}
-                    disabled={/[A-D]/.test(key)}
-                    onClick={() => handleSimKey(key)}
-                  >
-                    {key}
+        {hardwareState.paired === false && !unlockSuccess && (
+          <p className="pending">
+            Open localhost on the vault computer and refresh this tab to receive the next unlock.
+          </p>
+        )}
+        {process.env.NODE_ENV === 'development' && (
+          <div className="simulator">
+            <button
+              className="btn"
+              disabled={isVerifyingTicket}
+              aria-expanded={simulatorOpen}
+              onClick={() => setSimulatorOpen(!simulatorOpen)}
+            >
+              <Icon name="keypad" />
+              {simulatorOpen ? 'Close virtual keypad' : 'Open virtual keypad'}
+            </button>
+            {simulatorOpen && (
+              <fieldset disabled={locked || isVerifyingTicket}>
+                <div className="row">
+                  <strong>Simulator</strong>
+                  <button className="link" onClick={handleQuickUnlock}>
+                    Quick unlock
                   </button>
-                ))}
-              </div>
-              <small>* Clear &nbsp; · &nbsp; # Submit</small>
-            </fieldset>
-          )}
-        </div>
+                </div>
+                <div className="keys">
+                  {'123A456B789C*0#D'.split('').map((key) => (
+                    <button
+                      className={key === '#' ? 'btn primary' : 'btn'}
+                      key={key}
+                      disabled={/[A-D]/.test(key)}
+                      onClick={() => handleSimKey(key)}
+                    >
+                      {key}
+                    </button>
+                  ))}
+                </div>
+                <small>* Clear &nbsp; · &nbsp; # Submit</small>
+              </fieldset>
+            )}
+          </div>
+        )}
         <DeviceSettings />
       </section>
     </main>
