@@ -1,6 +1,6 @@
 import { ethers } from "ethers";
 
-const CONTRACT_ADDRESS = "YOUR_DEPLOYED_CONTRACT_ADDRESS";
+export const ledgerAddress=()=>process.env.NEXT_PUBLIC_CONTRACT_ADDRESS||localStorage.getItem('ts-ledger')||'';
 const CONTRACT_ABI = [
   "function registerHash(string memory _imageHash) public",
   "function verifyHash(string memory _imageHash) public view returns (bool, uint256, address)"
@@ -9,6 +9,7 @@ const CONTRACT_ABI = [
 export async function connectWallet() {
   if (typeof window.ethereum !== "undefined") {
     const provider = new ethers.BrowserProvider(window.ethereum);
+    if((await provider.getNetwork()).chainId!==11155111n)throw Error('Switch your wallet to Ethereum Sepolia.');
     await provider.send("eth_requestAccounts", []);
     const signer = await provider.getSigner();
     return { provider, signer };
@@ -17,10 +18,51 @@ export async function connectWallet() {
   }
 }
 
+async function artifact(){
+  const response=await fetch('/ledger.json',{cache:'no-store'});
+  if(!response.ok)throw Error('Rebuild the app to compile the ledger.');
+  return response.json();
+}
+async function ledger(address){
+  if(!ethers.isAddress(address))throw Error('Set up the contract in Blockchain audit.');
+  const {signer,provider}=await connectWallet();
+  if(ethers.keccak256(await provider.getCode(address))!==(await artifact()).runtime)throw Error('Address does not match this PasswordLedger build.');
+  return new ethers.Contract(address,CONTRACT_ABI,signer);
+}
+export async function configureLedger(address){
+  if(process.env.NEXT_PUBLIC_CONTRACT_ADDRESS)throw Error('Ledger address fixed by server configuration.');
+  await ledger(address);
+  localStorage.setItem('ts-ledger',ethers.getAddress(address));
+}
+export function transactions(){
+  try{return JSON.parse(localStorage.getItem('ts-receipts')||'[]').filter(t=>/^0x[a-fA-F0-9]{64}$/.test(t.hash))}catch{return []}
+}
+function remember(hash,address){
+  try{localStorage.setItem('ts-receipts',JSON.stringify([{hash,address},...transactions()].slice(0,30)))}catch{/* The transaction is already confirmed. */}
+}
+export async function deployLedger(){
+  if(ledgerAddress())throw Error('A ledger is already selected.');
+  const {signer}=await connectWallet();
+  const contract=await new ethers.ContractFactory(CONTRACT_ABI,(await artifact()).bytecode,signer).deploy();
+  await contract.waitForDeployment();
+  const address=await contract.getAddress();
+  remember(contract.deploymentTransaction().hash,address);
+  localStorage.setItem('ts-ledger',address);
+  return address;
+}
+export async function verifyDigest(hash){
+  if(!/^[a-f0-9]{64}$/.test(hash))throw Error('Select a PNG or enter its SHA-256 digest.');
+  const contract=await ledger(ledgerAddress());
+  const [exists,time,owner]=await contract.verifyHash(hash);
+  return exists?{owner,date:new Date(Number(time)*1000).toLocaleString()}:null;
+}
 export async function storeHashOnBlockchain(imageHash) {
-  const { signer } = await connectWallet();
-  const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+  if(!/^[a-f0-9]{64}$/.test(imageHash))throw Error('Invalid digest.');
+  const contract=await ledger(ledgerAddress());
+  if((await contract.verifyHash(imageHash))[0])throw Error('Already registered. Check Blockchain audit.');
   const tx = await contract.registerHash(imageHash);
-  await tx.wait(); // Wait for transaction confirmation
+  const receipt=await tx.wait();
+  if(receipt?.status!==1)throw Error('Registration not confirmed.');
+  remember(tx.hash,contract.target);
   return tx.hash;
 }

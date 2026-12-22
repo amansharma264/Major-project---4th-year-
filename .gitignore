@@ -42,3 +42,4 @@ yarn-error.log*
 next-env.d.ts
 firmware/.pio/
 firmware/ESP32_Vault/DeviceSecrets.h
+/public/ledger.json

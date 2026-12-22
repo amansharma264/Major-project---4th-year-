@@ -331,8 +331,7 @@ export function Audit({ hash, wallet, tx, status, copy, input, change, result, c
         </div>
         {tx && <Data label="Transaction hash" value={tx} copy={copy} />}
         <p>
-          Registration requires a deployed contract. This dashboard does not read records from the
-          blockchain.
+          Use the Sepolia panel below for contract setup, registration and on-chain verification.
         </p>
       </section>
     </div>

@@ -10,6 +10,7 @@ import VaultStore from '@/components/VaultStore';
 import VaultRetrieve from '@/components/VaultRetrieve';
 import {SecurityCenter} from '@/components/SecurityCenter';
 import Lab from '@/components/Lab';
+import Ledger from '@/components/Ledger';
 
 export default function Home() {
   // Authentication & Hardware Security Gateway
@@ -533,6 +534,7 @@ function Vault({ onLock }) {
           compare={compare}
         />
       )}
+      {activeTab==='audit'&&<Ledger input={auditHashInput} change={value=>{setAuditHashInput(value);setAuditResult(null)}} record={record}/>}
       {activeTab === 'specs' && <Specs />}
       {activeTab==='lab'&&<Lab timings={timings}/>}
       {activeTab==='security'&&<SecurityCenter hardware={hardware} activity={activity} signal={signal}/>}
