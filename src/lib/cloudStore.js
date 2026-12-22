@@ -26,8 +26,8 @@ export function sign(value) {
 }
 
 export async function command(...args) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (!/^https:\/\/[a-z0-9-]+\.upstash\.io\/?$/.test(url || '') || !token) throw Error('Redis missing');
   const response = await fetch(url, {
     method: 'POST',
