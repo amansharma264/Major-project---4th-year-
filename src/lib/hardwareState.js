@@ -26,26 +26,34 @@ const HEARTBEAT_TIMEOUT_MS = 8000; // 8 seconds offline threshold
 
 export function logEvent(text) {
   state.history ??= [];
-  state.history.unshift({text, time: new Date().toISOString()});
-  state.history.length=Math.min(state.history.length,100);
+  state.history.unshift({ text, time: new Date().toISOString() });
+  state.history.length = Math.min(state.history.length, 100);
 }
 
 export function emergencyLock() {
-  state.activeUnlockTicket=null;
-  state.usb=null;
+  state.activeUnlockTicket = null;
+  state.usb = null;
   logEvent('Emergency lock');
 }
 
 export function usbChallenge(browser) {
-  if (!browser || browser!==state.browser || state.browserUntil<=Date.now() || isLocked()) return null;
-  const nonce=crypto.randomBytes(16).toString('hex');
-  state.usb={browser,nonce,until:Date.now()+30000};
+  if (!browser || browser !== state.browser || state.browserUntil <= Date.now() || isLocked())
+    return null;
+  const nonce = crypto.randomBytes(16).toString('hex');
+  state.usb = { browser, nonce, until: Date.now() + 30000 };
   return nonce;
 }
-export function consumeUsb(browser,nonce) {
-  const challenge=state.usb;
-  if(!challenge || challenge.browser!==browser || browser!==state.browser || challenge.nonce!==nonce || challenge.until<=Date.now())return false;
-  state.usb=null;
+export function consumeUsb(browser, nonce) {
+  const challenge = state.usb;
+  if (
+    !challenge ||
+    challenge.browser !== browser ||
+    browser !== state.browser ||
+    challenge.nonce !== nonce ||
+    challenge.until <= Date.now()
+  )
+    return false;
+  state.usb = null;
   return true;
 }
 
@@ -74,8 +82,9 @@ export function getRemainingLockoutSeconds() {
 }
 
 export function recordHeartbeat(ip = null, diagnostics = null) {
-  if(!isDeviceOnline())logEvent('Hardware connected');
-  if(state.diagnostics && diagnostics && state.diagnostics.ssid!==diagnostics.ssid)logEvent('Wi-Fi changed');
+  if (!isDeviceOnline()) logEvent('Hardware connected');
+  if (state.diagnostics && diagnostics && state.diagnostics.ssid !== diagnostics.ssid)
+    logEvent('Wi-Fi changed');
   state.diagnostics = diagnostics;
   state.lastHeartbeat = Date.now();
   if (ip) state.deviceIp = ip;
@@ -105,7 +114,7 @@ export function recordKeypadEvent(type, count = 0) {
 }
 
 export function recordVerification(valid, source = 'hardware') {
-  state.lastHeartbeat = Date.now();
+  if (source !== 'usb') state.lastHeartbeat = Date.now();
 
   // Check lockout status
   if (isLocked()) {
@@ -206,12 +215,18 @@ export function getPublicHardwareState(browser, authenticated = false) {
   const owner = browser && browser === state.browser && state.browserUntil > Date.now();
   if (owner) state.browserUntil = Date.now() + 120000;
   const online = isDeviceOnline();
+  if (!online && state.lastHeartbeat && state.offlineAt !== state.lastHeartbeat) {
+    state.offlineAt = state.lastHeartbeat;
+    logEvent('Hardware heartbeat lost');
+  }
   const locked = isLocked();
   const lockoutRemaining = getRemainingLockoutSeconds();
 
   return {
     paired: Boolean(owner),
-    ...(authenticated ? { diagnostics: state.diagnostics, ip: state.deviceIp, history:state.history || [] } : {}),
+    ...(authenticated
+      ? { diagnostics: state.diagnostics, ip: state.deviceIp, history: state.history || [] }
+      : {}),
     deviceConnected: online,
     lastHeartbeat: state.lastHeartbeat,
     pinLength: state.pinLength,

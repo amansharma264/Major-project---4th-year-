@@ -61,7 +61,10 @@ export function verifySessionToken(token) {
 
     const session = active.get(payload.id);
     if (!session || session.until <= Date.now()) return null;
-    if(session.grace && Date.now()-(globalThis.__vaultHardwareState?.lastHeartbeat||0)>session.grace*1000){
+    if (
+      session.grace &&
+      Date.now() - (globalThis.__vaultHardwareState?.lastHeartbeat || 0) > session.grace * 1000
+    ) {
       active.delete(payload.id);
       return null;
     }
@@ -80,11 +83,11 @@ export function revoke(token) {
   if (session) active.delete(session.id);
 }
 
-export function touchSession(token, minutes,grace=0) {
+export function touchSession(token, minutes, grace = 0) {
   const session = verifySessionToken(token);
   if (!session || ![1, 3, 5, 10, 15].includes(minutes)) return false;
-  if(![0,15,30,60].includes(grace))return false;
-  active.set(session.id, { minutes,grace, until: Date.now() + minutes * 60000 });
+  if (![0, 15, 30, 60].includes(grace)) return false;
+  active.set(session.id, { minutes, grace, until: Date.now() + minutes * 60000 });
   return true;
 }
 

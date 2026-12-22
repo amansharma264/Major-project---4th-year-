@@ -1,5 +1,6 @@
 import { Secret, Upload, Preview, Data, Icon } from './VaultUI';
 import { useState } from 'react';
+import UsbAction from './UsbAction';
 import { groups, randomPassword } from '@/utils/crypto';
 
 function Generator({ apply }) {
@@ -74,6 +75,7 @@ export default function VaultStore({
   handleRegisterOnBlockchain,
   blockchainTxHash,
 }) {
+  const [nonce, setNonce] = useState('');
   return (
     <div className="columns">
       <section className="panel stack">
@@ -124,15 +126,44 @@ export default function VaultStore({
             </>
           )}
         </Upload>
-        <button
-          className="btn primary submit"
-          aria-busy={isProcessing}
-          disabled={isProcessing || pending}
-          onClick={handleHideSecret}
-        >
-          <Icon name="ingest" />
-          {isProcessing ? 'Encrypting…' : pending ? 'Registration pending…' : 'Encrypt & hide'}
-        </button>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!nonce}
+            disabled={isProcessing || pending}
+            onChange={(e) => setNonce(e.target.checked ? crypto.randomUUID().replaceAll('-', '') : '')}
+          />{' '}
+          Require paired board to recover this PNG
+        </label>
+        {nonce ? (
+          <>
+            <small>
+              Keep the pairing key backed up. Press C for creation and again during recovery.
+            </small>
+            {password && secretKey && carrierImage && !pending ? (
+              <UsbAction
+                key={nonce}
+                nonce={nonce}
+                onKey={async (proof) => {
+                  await handleHideSecret(nonce, proof);
+                  setNonce(crypto.randomUUID().replaceAll('-', ''));
+                }}
+              />
+            ) : (
+              <p>Enter both fields and choose a PNG first.</p>
+            )}
+          </>
+        ) : (
+          <button
+            className="btn primary submit"
+            aria-busy={isProcessing}
+            disabled={isProcessing || pending}
+            onClick={() => handleHideSecret()}
+          >
+            <Icon name="ingest" />
+            {isProcessing ? 'Encrypting…' : pending ? 'Registration pending…' : 'Encrypt & hide'}
+          </button>
+        )}
       </section>
       <section className="panel stack">
         <h2>Latest encrypted PNG</h2>

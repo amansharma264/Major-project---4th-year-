@@ -97,7 +97,7 @@ npm run lint   # eslint
 │   └── utils/
 │       ├── crypto.js           # encryptData, decryptData, generateSHA256 (CryptoJS)
 │       ├── stego.js            # textToBin/binToText, hideDataInCanvas, extractDataFromCanvas (red-channel LSB)
-│       └── web3.js             # connectWallet, storeHashOnBlockchain (CONTRACT_ADDRESS placeholder)
+│       └── web3.js             # Sepolia deployment, registration and verification
 ├── package.json                # name: secure-password-system
 ├── next.config.mjs / jsconfig.json / postcss.config.mjs / eslint.config.mjs
 └── README.md
@@ -168,17 +168,25 @@ npm run lint
 - `registerHash(string _imageHash)` — reverts if hash already registered; stores `block.timestamp` + `msg.sender`; emits `RecordAdded`.
 - `verifyHash(string _imageHash)` — returns `(exists, timestamp, owner)`.
 
-Deploy (e.g. Remix, Hardhat, or Foundry) to your target EVM network, then set the address in `src/utils/web3.js:3`:
+`npm run dev` and `npm run build` compile the checked-in Solidity contract using the pinned compiler. Select Ethereum Sepolia (11155111) in MetaMask. Under **Blockchain audit → Set up ledger**, use an address from this build or select **Deploy with MetaMask** and confirm the test ETH fee. Save the address separately. Contract selection and up to 30 transaction references are browser-local. To pin a shared deployment, set `NEXT_PUBLIC_CONTRACT_ADDRESS` before building. The adapter verifies deployed runtime bytecode before use.
 
-```js
-const CONTRACT_ADDRESS = "YOUR_DEPLOYED_CONTRACT_ADDRESS";
-```
-
-until then, **Register Hash on Smart Contract** will fail at contract instantiation. The in-app **Audit** tab is currently a local mock — it compares the input against the in-memory `imageHash` state (`src/app/page.js:handleAuditHash`), not a live `verifyHash()` call.
+Registration publishes a digest and wallet address. Read-only verification needs no gas. The local comparison uses the session's latest generated PNG, not the ledger.
 
 ---
 
 ## Usage Guide
+
+### Firmware 3 and web tools
+
+- **USB login:** Use desktop Chrome/Edge at `http://localhost:3000` with the local server running. Select **Unlock via USB**, connect the serial port, press **A**, select **Continue on keypad**, then enter the PIN on the board and press **#** within 28 seconds. Press **D** to leave setup. The browser relays a signed challenge response; Wi-Fi is optional.
+- **Emergency lock:** Hold **D** for 1.2 seconds on the normal PIN screen. Revocation happens when the signed heartbeat reaches the server. Offline requests remain pending in RAM until reconnection or reset. Overview offers an optional heartbeat timeout; leave this off for USB-only operation or extended setup. Refreshes and server restarts end sessions.
+- **Board-bound files:** Choose **Require paired board** in Vault store or File security before encryption. Connect USB, press **A**, continue, and press **C** on the keypad to release a file-specific key, or **D** to reject. Exit setup with **D**. Repeat during recovery. Back up the original pairing key securely; the board and server share it. This protects against loss of the PNG alone, not a compromised computer or a previously captured file key. Unbound PNGs remain password-only.
+- **File security:** Up to 20 files and 4 MiB total per `.tsvault` archive. Use an opaque PNG for optional embedding. The encoded archive must fit `floor(width × height / 8) − 7` bytes. Recover through **File security**, not text retrieval.
+- **Password manager:** Create a separate vault password (minimum 12 characters), save credentials or notes, and export `.tsbackup` before clearing site data. Encrypted data belongs to this browser profile and origin. Restore with the same password. Leaving the page closes the credential vault. Clipboard clearing in Overview requires a focused tab and existing read permission.
+- **Steganography lab:** Load same-size original and output PNGs. Compare RGB changes, red-channel bit planes and histograms. The JSON report includes MSE, PSNR, tile-averaged luminance SSIM and timing data. RGB comparison ignores alpha. The latest session timings may come from other images.
+- **Security center:** Signal samples and browser actions are session-local. The server keeps up to 100 hardware events in memory. Export JSON before restart. This is an activity log, not a tamper-proof ledger.
+- **Tools / Ctrl+K:** Switch pages or themes and open presentation mode. Install from the browser's app menu on localhost or HTTPS. After the first online visit in production, offline navigation offers a password generator and capacity calculator. Authentication and saved vault access still require the local service.
+- **Tests:** `node --test tests/*.test.mjs` on Node 22.12+.
 
 ### 1. Vault Store (Ingest & Embed)
 
@@ -199,7 +207,7 @@ Fails with a toast if any of password/key/image is missing, or if `binaryPayload
 
 ### 3. Blockchain Audit
 
-Paste a SHA-256 digest → **AUDIT LEDGER**. Verified only if it matches the current session `imageHash`; otherwise “Hash mismatch or record not found”.
+Choose a PNG or paste its SHA-256 digest and select **Verify on Sepolia**. A hit shows the registering address and block timestamp. Absence alone cannot distinguish editing from non-registration.
 
 ### 4. Security Specs
 
@@ -220,7 +228,7 @@ Note: the UI hashes client-side via `generateSHA256()`; this route is currently 
 
 ### `src/utils/crypto.js`
 
-- `encryptData(secretText, secretKey)` → Base64/OpenSSL-format AES ciphertext string.
+- `await encryptData(secretText, secretKey)` → `TS2:` authenticated ciphertext.
 - `decryptData(cipherText, secretKey)` → UTF-8 plaintext or `""`/`null` on wrong key.
 - `generateSHA256(data)` → hex digest.
 
@@ -243,20 +251,20 @@ Be precise about what this demo does **not** provide:
 - **File compatibility:** New `TS2:` payloads use AES-256-GCM with a random 12-byte IV and PBKDF2-SHA256 (600,000 iterations, random 16-byte salt). Legacy CryptoJS files remain readable without authentication guarantees. Older dashboards cannot read new files. Keep the master key separately; there is no key recovery.
 - **Fragile LSB channel:** only the red channel LSB is used (1 bit/px, ~12.5% byte efficiency). Any PNG recompression, resize, or format conversion (notably JPEG) destroys the payload. `||END||` is a plaintext sentinel, not authenticated framing.
 - **Hash target:** `SHA-256(stegoDataUrl)` hashes the base64 data-URL string, not raw pixel bytes — re-exporting the same pixels via a different encoder changes the hash.
-- **Ledger is stub-wired:** contract address is a placeholder; audit tab does not call `verifyHash()` on-chain; no network/chain-ID handling.
-- **No backend persistence:** `src/lib/db.js` is dead code (imports `mongoose` which is not installed). All state lives in React memory — refresh wipes hashes/ciphertexts.
+- **Ledger scope:** verification is specific to the selected Sepolia deployment. Registration does not prove who authored an image.
+- **Storage:** the server does not back up encrypted browser records. Session drafts are cleared when locked.
 - **Client-side only:** keys, plaintext, and ciphertext all exist in browser memory/DOM. Do not use for real credentials without adding secure key management, auth, transport security, and a real audit backend.
 
 ---
 
 ## Roadmap / Known Gaps
 
-- [ ] Set `CONTRACT_ADDRESS` + ABI wiring; replace mock `handleAuditHash` with live `verifyHash()` reads.
+- [x] Read `verifyHash()` and support wallet deployment and configuration.
 - [ ] Decide on `src/lib/db.js`: either add `mongoose` + `MONGODB_URI` and wire records to an API route, or delete it.
 - [ ] Capacity check before encrypt (currently after), JPEG rejection hardening, multi-channel / randomized LSB option.
 - [ ] Replace `||END||` with length-prefixed + HMAC-authenticated framing.
 - [x] Use PBKDF2 and AES-GCM for new files.
-- [ ] Persist tx receipts, add Sepolia/testnet config, error handling for user-rejected transactions.
+- [x] Keep confirmed transaction links and support Sepolia network checks.
 - [ ] Tests (unit for crypto/stego, contract tests) and CI lint/build.
 
 ---

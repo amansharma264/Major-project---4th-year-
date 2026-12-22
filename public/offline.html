@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Triple Shield · Offline tools</title>
+  <style>
+    body {
+      max-width: 36rem;
+      margin: 10vh auto;
+      padding: 1.5rem;
+      background: #0b1017;
+      color: #f3f6fb;
+      font: 1rem/1.6 system-ui;
+    }
+    section {
+      margin: 2rem 0;
+      padding: 1.5rem;
+      background: #141e29;
+      border-radius: 1rem;
+    }
+    button,
+    a {
+      cursor: pointer;
+      color: #59e3ba;
+      font: inherit;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    output,
+    input {
+      display: block;
+      margin-top: 1rem;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <h1>Vault offline</h1>
+  <p>Start the local vault server to sign in. These tools run on this device.</p>
+  <a href="/">Reconnect</a>
+  <section>
+    <h2>PNG capacity</h2>
+    <input aria-label="PNG carrier" type="file" accept="image/png" id="png" /><output id="size"></output>
+  </section>
+  <section>
+    <h2>Password generator</h2>
+    <button id="generate">Generate 24 characters</button><output id="result"></output>
+  </section>
+  <script>
+    const result = document.querySelector('#result');
+    document.querySelector('#generate').onclick = () => {
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+      result.textContent = Array.from(
+        crypto.getRandomValues(new Uint8Array(24)),
+        (n) => chars[n % 64],
+      ).join('');
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) result.textContent = '';
+    });
+    document.querySelector('#png').onchange = async (e) => {
+      const size = document.querySelector('#size');
+      try {
+        const header = new DataView(await e.target.files[0].slice(0, 24).arrayBuffer());
+        if (header.getUint32(0) !== 0x89504e47) throw Error();
+        const pixels = header.getUint32(16) * header.getUint32(20);
+        size.textContent =
+          Math.max(0, Math.floor(pixels / 8) - 7) +
+          ' payload bytes for opaque pixels, before encryption overhead.';
+      } catch {
+        size.textContent = 'Select a valid PNG.';
+      }
+    };
+  </script>
+</html>

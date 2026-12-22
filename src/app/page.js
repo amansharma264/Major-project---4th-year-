@@ -8,7 +8,7 @@ import HardwareLogin from '@/components/HardwareLogin';
 import { Dashboard, Overview, Specs, Audit } from '@/components/Dashboard';
 import VaultStore from '@/components/VaultStore';
 import VaultRetrieve from '@/components/VaultRetrieve';
-import {SecurityCenter} from '@/components/SecurityCenter';
+import { SecurityCenter } from '@/components/SecurityCenter';
 import Lab from '@/components/Lab';
 import FileSecurity from '@/components/FileSecurity';
 import Manager from '@/components/Manager';
@@ -28,6 +28,9 @@ export default function Home() {
       }
     };
     lockOnMount();
+    if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
   }, []);
 
   if (isCheckingAuth)
@@ -50,10 +53,26 @@ export default function Home() {
   );
 }
 
+function expireCopy(digest) {
+  setTimeout(async () => {
+    try {
+      if (!document.hasFocus()) return;
+      const permission = await navigator.permissions.query({ name: 'clipboard-read' });
+      if (
+        permission.state === 'granted' &&
+        generateSHA256(await navigator.clipboard.readText()) === digest
+      )
+        await navigator.clipboard.writeText('');
+    } catch {
+      /* Clipboard reads or background writes may be unavailable. */
+    }
+  }, 30000);
+}
+
 function eventEntry(text) {
   return {
     text,
-    at:Date.now(),
+    at: Date.now(),
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
   };
 }
@@ -62,9 +81,10 @@ function eventEntry(text) {
 function Vault({ onLock }) {
   const [hardware, setHardware] = useState({});
   const [minutes, setMinutes] = useState(5);
-  const [grace,setGrace]=useState(0);
-  const [signal,setSignal]=useState([]);
-  const [timings,setTimings]=useState({});
+  const [grace, setGrace] = useState(0);
+  const [clearClipboard, setClearClipboard] = useState(false);
+  const [signal, setSignal] = useState([]);
+  const [timings, setTimings] = useState({});
   const recovery = useRef(0);
   const [activity, setActivity] = useState(() => [eventEntry('Vault unlocked')]);
   function record(text) {
@@ -122,9 +142,12 @@ function Vault({ onLock }) {
   // Track Hardware Online Status while authenticated
   useEffect(() => {
     let disposed = false;
-    let lastSeen=Date.now();
+    let lastSeen = Date.now();
     const checkHw = async () => {
-      if(grace && Date.now()-lastSeen>grace*1000){onLock();return}
+      if (grace && Date.now() - lastSeen > grace * 1000) {
+        onLock();
+        return;
+      }
       try {
         const res = await fetch('/api/auth/status', { cache: 'no-store' });
         if (res.ok) {
@@ -135,9 +158,12 @@ function Vault({ onLock }) {
             return;
           }
           setHardware(data.hardware);
-          if(data.hardware.deviceConnected)lastSeen=Date.now();
-          const db=data.hardware.diagnostics?.rssi;
-          setSignal(old=>[...old.slice(-59),data.hardware.deviceConnected&&Number.isFinite(db)?db:null]);
+          if (data.hardware.deviceConnected) lastSeen = Date.now();
+          const db = data.hardware.diagnostics?.rssi;
+          setSignal((old) => [
+            ...old.slice(-59),
+            data.hardware.deviceConnected && Number.isFinite(db) ? db : null,
+          ]);
         }
       } catch {
         if (!disposed) setHardware({});
@@ -149,7 +175,7 @@ function Vault({ onLock }) {
       disposed = true;
       clearInterval(interval);
     };
-  }, [onLock,grace]);
+  }, [onLock, grace]);
 
   useEffect(() => {
     const duration = minutes * 60000;
@@ -175,7 +201,7 @@ function Vault({ onLock }) {
       fetch('/api/auth/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ minutes,grace }),
+        body: JSON.stringify({ minutes, grace }),
       }).catch(() => {});
     };
     const events = ['pointerdown', 'keydown', 'wheel', 'input'];
@@ -188,7 +214,7 @@ function Vault({ onLock }) {
       events.forEach((name) => window.removeEventListener(name, touch));
       document.removeEventListener('visibilitychange', check);
     };
-  }, [minutes, grace,onLock]);
+  }, [minutes, grace, onLock]);
 
   // Handle Logout & Lock
   const handleLogout = onLock;
@@ -205,6 +231,7 @@ function Vault({ onLock }) {
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
+      if (clearClipboard) expireCopy(generateSHA256(text));
       showToast(`${label} copied to clipboard!`, 'success');
     } catch {
       showToast('Clipboard unavailable. Select and copy the text manually.', 'warning');
@@ -299,7 +326,7 @@ function Vault({ onLock }) {
   };
 
   // Step 1 & 2: Encrypt + Steganography
-  const handleHideSecret = async () => {
+  const handleHideSecret = async (nonce, proof) => {
     if (!password || !secretKey || !carrierImage) {
       showToast('Enter a secret and master key, then choose a PNG.', 'warning');
       return;
@@ -312,10 +339,14 @@ function Vault({ onLock }) {
 
     try {
       // Layer 1: AES-256 Encryption
-      const start=performance.now();
-      const encrypted = await encryptData(password, secretKey);
-      const elapsed=(performance.now()-start).toFixed(2);
-      setTimings(old=>({...old,'Encryption (ms)':elapsed}));
+      const start = performance.now();
+      const encrypted = nonce
+        ? `TSH1:${nonce}:` +
+          (await encryptData(password, JSON.stringify(['TSH1', secretKey, nonce, proof])))
+        : await encryptData(password, secretKey);
+      if (nonce) record('USB file key approved');
+      const elapsed = (performance.now() - start).toFixed(2);
+      setTimings((old) => ({ ...old, 'Encryption (ms)': elapsed }));
 
       // Layer 2: LSB Steganography
       const canvas = canvasRef.current;
@@ -390,14 +421,14 @@ function Vault({ onLock }) {
       ctx.drawImage(img, 0, 0);
 
       // Extract Ciphertext
-      const start=performance.now();
+      const start = performance.now();
       const cipher = extractDataFromCanvas(canvas);
-      const elapsed=(performance.now()-start).toFixed(2);
-      setTimings(old=>({...old,'Extraction (ms)':elapsed}));
+      const elapsed = (performance.now() - start).toFixed(2);
+      setTimings((old) => ({ ...old, 'Extraction (ms)': elapsed }));
       setExtractCarrierImage(url);
       if (cipher) {
         setExtractedCipher(cipher);
-        if (extractKey) {
+        if (extractKey && !cipher.startsWith('TSH1:')) {
           decrypt(cipher);
         }
       } else {
@@ -408,7 +439,7 @@ function Vault({ onLock }) {
     });
   };
 
-  const decrypt = async (extractedCipher) => {
+  const decrypt = async (extractedCipher, proof) => {
     if (!extractedCipher) {
       showToast('Upload a valid stego-image first.', 'warning');
       return;
@@ -419,9 +450,13 @@ function Vault({ onLock }) {
     }
     const attempt = ++recovery.current;
     setExtractionStatus('working');
-    const decrypted = await decryptData(extractedCipher, extractKey);
+    const bound = /^TSH1:([a-f0-9]{32}):(TS2:.+)$/.exec(extractedCipher);
+    const decrypted = bound
+      ? await decryptData(bound[2], JSON.stringify(['TSH1', extractKey, bound[1], proof]))
+      : await decryptData(extractedCipher, extractKey);
     if (attempt !== recovery.current) return;
     if (decrypted) {
+      if (bound) record('USB recovery approved');
       setExtractedSecret(decrypted);
       setExtractionStatus('success');
       record('Secret recovered');
@@ -466,10 +501,12 @@ function Vault({ onLock }) {
           hardware={hardware}
           minutes={minutes}
           grace={grace}
+          clearClipboard={clearClipboard}
+          setClearClipboard={setClearClipboard}
           setGrace={setGrace}
           setMinutes={setMinutes}
           go={setActiveTab}
-          activity={activity.slice(0,8)}
+          activity={activity.slice(0, 8)}
           wallet={walletAddress}
           status={blockchainStatus}
         />
@@ -536,12 +573,23 @@ function Vault({ onLock }) {
           compare={compare}
         />
       )}
-      {activeTab==='audit'&&<Ledger input={auditHashInput} change={value=>{setAuditHashInput(value);setAuditResult(null)}} record={record}/>}
+      {activeTab === 'audit' && (
+        <Ledger
+          input={auditHashInput}
+          change={(value) => {
+            setAuditHashInput(value);
+            setAuditResult(null);
+          }}
+          record={record}
+        />
+      )}
       {activeTab === 'specs' && <Specs />}
-      {activeTab==='lab'&&<Lab timings={timings}/>}
-      {activeTab==='files'&&<FileSecurity record={record}/>}
-      {activeTab==='manager'&&<Manager record={record} copy={copy}/>}
-      {activeTab==='security'&&<SecurityCenter hardware={hardware} activity={activity} signal={signal}/>}
+      {activeTab === 'lab' && <Lab timings={timings} />}
+      {activeTab === 'files' && <FileSecurity record={record} />}
+      {activeTab === 'manager' && <Manager record={record} copy={copy} />}
+      {activeTab === 'security' && (
+        <SecurityCenter hardware={hardware} activity={activity} signal={signal} />
+      )}
     </Dashboard>
   );
 }

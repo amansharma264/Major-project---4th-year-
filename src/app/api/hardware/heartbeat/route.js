@@ -16,7 +16,7 @@ export async function POST(request) {
 
     const { ssid, rssi, uptime, heap, version, profiles } = device.data;
     recordHeartbeat(ip, device.paired ? { ssid, rssi, uptime, heap, version, profiles } : null);
-    if(device.paired && device.data.emergency===true){
+    if (device.paired && device.data.emergency === true) {
       emergencyLock();
       revokeAll();
     }

@@ -1,5 +1,5 @@
 import { Brand, Icon, Status, Data } from './VaultUI';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DeviceSettings from './DeviceSettings';
 
 const pages = {
@@ -8,12 +8,22 @@ const pages = {
   extract: 'Retrieve',
   audit: 'Blockchain audit',
   specs: 'Security specs',
-  security:'Security center',
-  lab:'Steganography lab',
-  files:'File security',
-  manager:'Password manager',
+  security: 'Security center',
+  lab: 'Steganography lab',
+  files: 'File security',
+  manager: 'Password manager',
 };
-const shortNames = ['Home', 'Store', 'Retrieve', 'Audit', 'Specs','Security','Lab','Files','Manager'];
+const shortNames = [
+  'Home',
+  'Store',
+  'Retrieve',
+  'Audit',
+  'Specs',
+  'Security',
+  'Lab',
+  'Files',
+  'Manager',
+];
 const layers = [
   [
     'chip',
@@ -42,12 +52,34 @@ const layers = [
 ];
 export function Dashboard({ active, go, online, wallet, connecting, connect, lock, copy, children }) {
   const [collapsed, setCollapsed] = useState(false);
+  const palette = useRef(null);
+  const slides = useRef(null);
+  const [slide, setSlide] = useState(0);
+  const [query, setQuery] = useState('');
+  const [light, setLight] = useState(() => localStorage.getItem('ts-theme') === 'light');
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    localStorage.setItem('ts-theme', light ? 'light' : 'dark');
+  }, [light]);
+  function present() {
+    palette.current.close();
+    setSlide(0);
+    slides.current.showModal();
+  }
   useEffect(() => {
     window.scrollTo(0, 0);
+    document
+      .querySelector('nav [aria-current]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active]);
   useEffect(() => {
     function shortcuts(event) {
       if (document.querySelector('dialog[open]')) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        palette.current.showModal();
+        return;
+      }
       if (
         !event.altKey ||
         event.ctrlKey ||
@@ -122,14 +154,96 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
           </button>
         </header>
         <main className="content">
-          <h1>{active === 'overview' ? 'Vault overview' : pages[active]}</h1>
+          <div className="row page-heading">
+            <h1>{active === 'overview' ? 'Vault overview' : pages[active]}</h1>
+            <button className="btn" onClick={() => palette.current.showModal()}>
+              Tools · Ctrl K
+            </button>
+          </div>
           {children}
         </main>
       </div>
+      <dialog
+        ref={palette}
+        className="panel palette tools"
+        aria-label="Commands"
+        onClose={() => setQuery('')}
+      >
+        <div className="stack">
+          <input
+            aria-label="Find a page"
+            placeholder="Find a page…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {Object.entries(pages)
+            .filter(([, name]) => name.toLowerCase().includes(query.toLowerCase()))
+            .map(([id, name]) => (
+              <button
+                className="link"
+                key={id}
+                onClick={() => {
+                  palette.current.close();
+                  go(id);
+                }}
+              >
+                <Icon name={id} />
+                {name}
+              </button>
+            ))}
+          <div className="row">
+            <button className="btn" onClick={() => setLight(!light)}>
+              {light ? 'Dark' : 'Light'} theme
+            </button>
+            <button className="btn" onClick={present}>
+              Presentation
+            </button>
+            <button className="link" onClick={() => palette.current.close()}>
+              Close
+            </button>
+          </div>
+        </div>
+      </dialog>
+      <dialog ref={slides} className="slides" aria-label="Security presentation">
+        <div className="stack">
+          <Brand />
+          <div className="pipeline">
+            {layers.map(([icon, title], i) => (
+              <button key={icon} aria-pressed={slide === i} onClick={() => setSlide(i)}>
+                <Icon name={icon} />
+                {title}
+              </button>
+            ))}
+          </div>
+          <small>0{slide + 1} / 04</small>
+          <h2>{layers[slide][2]}</h2>
+          <p>{layers[slide][3]}</p>
+          <div className="row">
+            <button className="link" onClick={() => slides.current.close()}>
+              Exit presentation
+            </button>
+            <button className="btn primary" onClick={() => setSlide((slide + 1) % layers.length)}>
+              {slide === 3 ? 'Restart' : 'Next layer'}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
-export function Overview({ go, activity, wallet, status, hardware, minutes, setMinutes,grace,setGrace }) {
+export function Overview({
+  go,
+  activity,
+  wallet,
+  status,
+  hardware,
+  minutes,
+  setMinutes,
+  grace,
+  setGrace,
+  clearClipboard,
+  setClearClipboard,
+}) {
   const info = hardware.deviceConnected && hardware.diagnostics;
   const states = [
     'Ready',
@@ -210,10 +324,23 @@ export function Overview({ go, activity, wallet, status, hardware, minutes, setM
           </ol>
           <small>Activity clears when you lock the vault.</small>
           <label className="row idle">
+            Clear unchanged copies after 30 seconds
+            <input
+              type="checkbox"
+              checked={clearClipboard}
+              onChange={(e) => setClearClipboard(e.target.checked)}
+            />
+          </label>
+          <small>Best effort while focused, with clipboard read permission already granted.</small>
+          <label className="row idle">
             Lock after last Wi-Fi heartbeat
-            <select value={grace} onChange={e=>setGrace(Number(e.target.value))}>
+            <select value={grace} onChange={(e) => setGrace(Number(e.target.value))}>
               <option value={0}>Off</option>
-              {[15,30,60].map(n=><option key={n} value={n} disabled={!hardware.deviceConnected}>{n} seconds</option>)}
+              {[15, 30, 60].map((n) => (
+                <option key={n} value={n} disabled={!hardware.deviceConnected}>
+                  {n} seconds
+                </option>
+              ))}
             </select>
           </label>
           <label className="row idle">
@@ -332,9 +459,7 @@ export function Audit({ hash, wallet, tx, status, copy, input, change, result, c
           </strong>
         </div>
         {tx && <Data label="Transaction hash" value={tx} copy={copy} />}
-        <p>
-          Use the Sepolia panel below for contract setup, registration and on-chain verification.
-        </p>
+        <p>Use the Sepolia panel below for contract setup, registration and on-chain verification.</p>
       </section>
     </div>
   );

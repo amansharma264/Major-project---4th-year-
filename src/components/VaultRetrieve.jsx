@@ -1,4 +1,5 @@
 import { Secret, Upload, Data, Icon } from './VaultUI';
+import UsbAction from './UsbAction';
 export default function VaultRetrieve({
   extractCarrierImage,
   handleExtractSecret,
@@ -13,6 +14,7 @@ export default function VaultRetrieve({
   extractedSecret,
   copy,
 }) {
+  const nonce = /^TSH1:([a-f0-9]{32}):TS2:/.exec(extractedCipher)?.[1];
   return (
     <div className="columns">
       <section className="panel stack">
@@ -32,14 +34,24 @@ export default function VaultRetrieve({
             }
           }}
         />
-        <button
-          className="btn primary submit"
-          disabled={extractionStatus === 'working'}
-          onClick={() => decrypt(extractedCipher)}
-        >
-          <Icon name="key" />
-          {extractionStatus === 'working' ? 'Decrypting…' : 'Decrypt'}
-        </button>
+        {nonce ? (
+          <>
+            {extractKey ? (
+              <UsbAction key={nonce} nonce={nonce} onKey={(proof) => decrypt(extractedCipher, proof)} />
+            ) : (
+              <p>Enter the master key, then approve via USB.</p>
+            )}
+          </>
+        ) : (
+          <button
+            className="btn primary submit"
+            disabled={extractionStatus === 'working'}
+            onClick={() => decrypt(extractedCipher)}
+          >
+            <Icon name="key" />
+            {extractionStatus === 'working' ? 'Decrypting…' : 'Decrypt'}
+          </button>
+        )}
       </section>
       <section className="panel stack">
         <div className="row">
@@ -71,9 +83,11 @@ export default function VaultRetrieve({
           </p>
         ) : (
           <p>
-            {extractedCipher
-              ? 'Enter your key and select Decrypt.'
-              : 'Upload the original PNG to extract its hidden message.'}
+            {nonce
+              ? 'Press C on the paired board when prompted.'
+              : extractedCipher
+                ? 'Enter your key and select Decrypt.'
+                : 'Upload the original PNG to extract its hidden message.'}
           </p>
         )}
         {extractedCipher && <Data label="Ciphertext" value={extractedCipher} copy={copy} />}
