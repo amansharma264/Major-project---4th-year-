@@ -11,6 +11,7 @@ import VaultRetrieve from '@/components/VaultRetrieve';
 import {SecurityCenter} from '@/components/SecurityCenter';
 import Lab from '@/components/Lab';
 import FileSecurity from '@/components/FileSecurity';
+import Manager from '@/components/Manager';
 import Ledger from '@/components/Ledger';
 
 export default function Home() {
@@ -539,6 +540,7 @@ function Vault({ onLock }) {
       {activeTab === 'specs' && <Specs />}
       {activeTab==='lab'&&<Lab timings={timings}/>}
       {activeTab==='files'&&<FileSecurity record={record}/>}
+      {activeTab==='manager'&&<Manager record={record} copy={copy}/>}
       {activeTab==='security'&&<SecurityCenter hardware={hardware} activity={activity} signal={signal}/>}
     </Dashboard>
   );
