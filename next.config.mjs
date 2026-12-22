@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  /* config options here */
+  // Keep the mobile navigation accessible in development.
+  devIndicators: false,
 };
 
 export default nextConfig;

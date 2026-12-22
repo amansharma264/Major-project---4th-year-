@@ -235,7 +235,9 @@ export default function HardwareLogin({ onAuthenticated }) {
             <strong>{lockoutRemaining}s</strong>
           </div>
         ) : (
-          <Shield />
+          <div className="beacon">
+            <Shield />
+          </div>
         )}
         <h1>{locked ? 'Vault locked' : unlockSuccess ? 'Unlocking vault…' : 'Unlock your vault'}</h1>
         <p>
@@ -261,38 +263,40 @@ export default function HardwareLogin({ onAuthenticated }) {
             {authError}
           </p>
         )}
-        <button
-          className="btn"
-          disabled={isVerifyingTicket}
-          aria-expanded={simulatorOpen}
-          onClick={() => setSimulatorOpen(!simulatorOpen)}
-        >
-          <Icon name="keypad" />
-          {simulatorOpen ? 'Close virtual keypad' : 'Open virtual keypad'}
-        </button>
-        {simulatorOpen && (
-          <fieldset disabled={locked || isVerifyingTicket}>
-            <div className="row">
-              <strong>Simulator</strong>
-              <button className="link" onClick={handleQuickUnlock}>
-                Quick unlock
-              </button>
-            </div>
-            <div className="keys">
-              {'123A456B789C*0#D'.split('').map((key) => (
-                <button
-                  className={key === '#' ? 'btn primary' : 'btn'}
-                  key={key}
-                  disabled={/[A-D]/.test(key)}
-                  onClick={() => handleSimKey(key)}
-                >
-                  {key}
+        <div className="simulator">
+          <button
+            className="btn"
+            disabled={isVerifyingTicket}
+            aria-expanded={simulatorOpen}
+            onClick={() => setSimulatorOpen(!simulatorOpen)}
+          >
+            <Icon name="keypad" />
+            {simulatorOpen ? 'Close virtual keypad' : 'Open virtual keypad'}
+          </button>
+          {simulatorOpen && (
+            <fieldset disabled={locked || isVerifyingTicket}>
+              <div className="row">
+                <strong>Simulator</strong>
+                <button className="link" onClick={handleQuickUnlock}>
+                  Quick unlock
                 </button>
-              ))}
-            </div>
-            <small>* Clear &nbsp; · &nbsp; # Submit</small>
-          </fieldset>
-        )}
+              </div>
+              <div className="keys">
+                {'123A456B789C*0#D'.split('').map((key) => (
+                  <button
+                    className={key === '#' ? 'btn primary' : 'btn'}
+                    key={key}
+                    disabled={/[A-D]/.test(key)}
+                    onClick={() => handleSimKey(key)}
+                  >
+                    {key}
+                  </button>
+                ))}
+              </div>
+              <small>* Clear &nbsp; · &nbsp; # Submit</small>
+            </fieldset>
+          )}
+        </div>
       </section>
     </main>
   );

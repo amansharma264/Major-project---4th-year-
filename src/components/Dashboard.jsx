@@ -1,5 +1,5 @@
-import { Brand, Icon, Shield, Status, Data } from './VaultUI';
-import { useEffect } from 'react';
+import { Brand, Icon, Status, Data } from './VaultUI';
+import { useEffect, useState } from 'react';
 
 const pages = {
   overview: 'Overview',
@@ -8,6 +8,7 @@ const pages = {
   audit: 'Blockchain audit',
   specs: 'Security specs',
 };
+const shortNames = ['Home', 'Store', 'Retrieve', 'Audit', 'Specs'];
 const layers = [
   [
     'chip',
@@ -35,6 +36,10 @@ const layers = [
   ],
 ];
 export function Dashboard({ active, go, online, wallet, connecting, connect, lock, copy, children }) {
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [active]);
   useEffect(() => {
     function shortcuts(event) {
       if (
@@ -56,31 +61,34 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
     return () => window.removeEventListener('keydown', shortcuts);
   }, [go]);
   return (
-    <div className="shell">
+    <div className={collapsed ? 'shell compact' : 'shell'}>
       <aside>
         <Brand />
         <nav aria-label="Vault">
           {Object.entries(pages).map(([id, title], index) => (
             <button
               key={id}
-              title={`Alt+${index + 1}`}
+              title={`${title} · Alt+${index + 1}`}
+              aria-label={title}
               aria-keyshortcuts={`Alt+${index + 1}`}
               aria-current={active === id ? 'page' : undefined}
               onClick={() => go(id)}
             >
               <Icon name={id} />
-              {title}
+              <span className="full-name">{title}</span>
+              <span className="short-name">{shortNames[index]}</span>
             </button>
           ))}
         </nav>
-        <div className="sidefoot">
-          <Icon name="chip" />
-          <div>
-            Hardware link
-            <br />
-            <Status online={online} />
-          </div>
-        </div>
+        <button
+          className="sidefoot"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          <Icon name={collapsed ? 'expand' : 'collapse'} />
+          <span>Collapse sidebar</span>
+        </button>
       </aside>
       <div className="workspace">
         <header>
@@ -103,7 +111,7 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
           )}
           <button className="btn" onClick={lock}>
             <Icon name="ingest" />
-            Lock vault
+            <span>Lock vault</span>
           </button>
         </header>
         <main className="content">
@@ -114,15 +122,14 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
     </div>
   );
 }
-export function Overview({ go, online, activity, wallet, status, connect, connecting }) {
+export function Overview({ go, activity, wallet, status }) {
   const states = [
-    online ? 'Online' : 'Offline',
     'Ready',
     'Ready',
     status === 'idle'
       ? wallet
         ? 'Wallet connected'
-        : 'Disconnected'
+        : 'Optional'
       : status === 'success'
         ? 'Confirmed'
         : status === 'pending'
@@ -131,24 +138,17 @@ export function Overview({ go, online, activity, wallet, status, connect, connec
   ];
   return (
     <>
-      <section className="hero">
-        <div>
-          <h2>Protect a secret</h2>
-          <p>Encrypt a password and hide it inside a PNG, or recover a secret from a saved image.</p>
-          <div className="actions">
-            <button className="btn primary" onClick={() => go('ingest')}>
-              <Icon name="ingest" />
-              Encrypt & hide
-            </button>
-            <button className="btn" onClick={() => go('extract')}>
-              <Icon name="extract" />
-              Retrieve secret
-            </button>
-          </div>
-        </div>
-        <Shield />
-      </section>
-      <div className="columns">
+      <div className="actions">
+        <button className="btn primary" onClick={() => go('ingest')}>
+          <Icon name="ingest" />
+          Encrypt & hide
+        </button>
+        <button className="btn" onClick={() => go('extract')}>
+          <Icon name="extract" />
+          Retrieve secret
+        </button>
+      </div>
+      <div className="columns overview">
         <section className="panel">
           <div className="row">
             <h2>Security layers</h2>
@@ -156,7 +156,7 @@ export function Overview({ go, online, activity, wallet, status, connect, connec
               View specs
             </button>
           </div>
-          {layers.map(([icon, title, detail], i) => (
+          {layers.slice(1).map(([icon, title, detail], i) => (
             <div key={title} className="item">
               <span className="tile">
                 <Icon name={icon} />
@@ -168,9 +168,13 @@ export function Overview({ go, online, activity, wallet, status, connect, connec
               <span
                 className={
                   'status ' +
-                  (['Ready', 'Online', 'Confirmed', 'Wallet connected'].includes(states[i])
-                    ? 'ok'
-                    : 'pending')
+                  (states[i] === 'Optional'
+                    ? 'neutral'
+                    : states[i] === 'Failed'
+                      ? 'error'
+                      : states[i] === 'Pending'
+                        ? 'pending'
+                        : 'ok')
                 }
               >
                 {states[i]}
@@ -181,11 +185,6 @@ export function Overview({ go, online, activity, wallet, status, connect, connec
             <button className="link" onClick={() => go('audit')}>
               Audit a hash <Icon name="arrow" />
             </button>
-            {!wallet && (
-              <button className="link" disabled={connecting} onClick={connect}>
-                Connect wallet
-              </button>
-            )}
           </div>
         </section>
         <section className="panel">
@@ -201,7 +200,7 @@ export function Overview({ go, online, activity, wallet, status, connect, connec
               </li>
             ))}
           </ol>
-          <small>Only visible during this session.</small>
+          <small>Activity clears when you lock the vault.</small>
         </section>
       </div>
     </>
@@ -226,7 +225,10 @@ export function Audit({ hash, wallet, tx, status, copy, input, change, result, c
   return (
     <div className="columns">
       <section className="panel stack">
-        <h2>Compare a digest</h2>
+        <div className="row">
+          <h2>Compare a digest</h2>
+          <small className="tag">Local only</small>
+        </div>
         <p>
           Check a SHA-256 digest against the latest PNG generated in this session. This is a local
           comparison only.
@@ -248,22 +250,31 @@ export function Audit({ hash, wallet, tx, status, copy, input, change, result, c
         {hash && <Data label="Latest image digest" value={hash} copy={copy} />}
       </section>
       <section className="panel stack">
-        <h2>Ethereum registration</h2>
+        <div className="row">
+          <h2>Ethereum registration</h2>
+          <Icon name="audit" />
+        </div>
+        <small>Wallet</small>
         {wallet ? (
           <Data label="Wallet address" value={wallet} copy={copy} />
         ) : (
           <p>Wallet disconnected</p>
         )}
-        <strong>
-          {
+        <div className="row transaction">
+          <small>Transaction</small>
+          <strong
+            className={{ idle: 'neutral', success: 'ok', pending: 'pending', error: 'error' }[status]}
+          >
             {
-              idle: 'No transaction submitted',
-              pending: 'Waiting for confirmation',
-              success: 'Transaction confirmed',
-              error: 'Registration failed',
-            }[status]
-          }
-        </strong>
+              {
+                idle: 'No transaction submitted',
+                pending: 'Waiting for confirmation',
+                success: 'Transaction confirmed',
+                error: 'Registration failed',
+              }[status]
+            }
+          </strong>
+        </div>
         {tx && <Data label="Transaction hash" value={tx} copy={copy} />}
         <p>
           Registration requires a deployed contract. This dashboard does not read records from the

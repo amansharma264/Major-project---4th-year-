@@ -1,5 +1,6 @@
 import { Secret, Upload, Preview, Data, Icon } from './VaultUI';
 export default function VaultStore({
+  sameCarrier,
   password,
   setPassword,
   strength,
@@ -26,7 +27,19 @@ export default function VaultStore({
   return (
     <div className="columns">
       <section className="panel stack">
-        <h2>1. Enter your secret</h2>
+        <ol className="steps" aria-label="Required inputs">
+          {['Secret', 'Key', 'PNG'].map((label, i) => {
+            const ready = Boolean([password, secretKey, carrierImage][i]);
+            return (
+              <li key={label} className={ready ? 'ready' : ''}>
+                <span>{ready ? <Icon name="check" size={14} /> : i + 1}</span>
+                {label}
+                <span className="sr-only">{ready ? ' complete' : ' required'}</span>
+              </li>
+            );
+          })}
+        </ol>
+        <h2>Enter your secret</h2>
         <Secret
           label="Secret"
           value={password}
@@ -42,14 +55,14 @@ export default function VaultStore({
           </div>
         )}
         <div className="row">
-          <h2>2. Master key</h2>
+          <h2>Master key</h2>
           <button className="link" onClick={generateRandomKey}>
             Generate key
           </button>
         </div>
         <Secret label="Master key" value={secretKey} onChange={setSecretKey} copy={copy} />
         <small>Save this key separately. You’ll need it to recover the secret.</small>
-        <h2>3. Carrier image</h2>
+        <h2>Carrier image</h2>
         <Upload src={carrierImage} onFile={processImageFile} clear={clearCarrier}>
           {imageMeta && (
             <>
@@ -59,7 +72,12 @@ export default function VaultStore({
             </>
           )}
         </Upload>
-        <button className="btn primary" disabled={isProcessing || pending} onClick={handleHideSecret}>
+        <button
+          className="btn primary submit"
+          aria-busy={isProcessing}
+          disabled={isProcessing || pending}
+          onClick={handleHideSecret}
+        >
           <Icon name="ingest" />
           {isProcessing ? 'Encrypting…' : pending ? 'Registration pending…' : 'Encrypt & hide'}
         </button>
@@ -73,7 +91,18 @@ export default function VaultStore({
           </div>
         ) : (
           <>
-            <Preview src={stegoImage} alt="Latest encrypted PNG" />
+            <div className="comparison">
+              {sameCarrier && (
+                <figure>
+                  <Preview src={carrierImage} alt="Original carrier" />
+                  <figcaption>Before</figcaption>
+                </figure>
+              )}
+              <figure>
+                <Preview src={stegoImage} alt="Latest encrypted PNG" />
+                <figcaption>{sameCarrier ? 'After · Encrypted' : 'Last encrypted PNG'}</figcaption>
+              </figure>
+            </div>
             <small>Changes to the inputs only apply when you select Encrypt &amp; hide again.</small>
             <a
               className="btn primary"

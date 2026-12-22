@@ -1,4 +1,4 @@
-import { Secret, Upload, Data } from './VaultUI';
+import { Secret, Upload, Data, Icon } from './VaultUI';
 export default function VaultRetrieve({
   extractCarrierImage,
   handleExtractSecret,
@@ -32,7 +32,8 @@ export default function VaultRetrieve({
             }
           }}
         />
-        <button className="btn primary" onClick={() => decrypt(extractedCipher)}>
+        <button className="btn primary submit" onClick={() => decrypt(extractedCipher)}>
+          <Icon name="key" />
           Decrypt
         </button>
       </section>
@@ -52,9 +53,16 @@ export default function VaultRetrieve({
           )}
         </div>
         {extractionStatus === 'success' ? (
-          <Secret label="Recovered secret" value={extractedSecret} copy={copy} />
+          <>
+            <div role="status" className="notice ok">
+              <Icon name="success" />
+              Secret recovered
+            </div>
+            <Secret label="Recovered secret" value={extractedSecret} copy={copy} />
+          </>
         ) : extractionStatus === 'error' ? (
-          <p className="error" role="alert">
+          <p className="notice error" role="alert">
+            <Icon name="error" />
             {extractedSecret}
           </p>
         ) : (

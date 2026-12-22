@@ -68,6 +68,7 @@ function Vault({ onLock }) {
   // Ingestion Output States
   const [encryptedText, setEncryptedText] = useState('');
   const [stegoImage, setStegoImage] = useState(null);
+  const [outputSource, setOutputSource] = useState(null);
   const [imageHash, setImageHash] = useState('');
 
   // Web3 & Blockchain Audit States
@@ -123,7 +124,7 @@ function Vault({ onLock }) {
 
   // Toast Notification Helper
   const showToast = (msg, type = 'info') => {
-    setToastMessage({ msg, type });
+    setToastMessage({ msg, type, page: activeTab });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setToastMessage(null), 4000);
   };
@@ -252,6 +253,7 @@ function Vault({ onLock }) {
       const stegoDataUrl = hideDataInCanvas(canvas, encrypted);
       setEncryptedText(encrypted);
       setStegoImage(stegoDataUrl);
+      setOutputSource(selected);
 
       // Layer 1/3: SHA-256 Hash Digest
       const hash = generateSHA256(stegoDataUrl);
@@ -378,7 +380,7 @@ function Vault({ onLock }) {
     >
       <canvas ref={canvasRef} hidden />
       <canvas ref={extractCanvasRef} hidden />
-      {toastMessage && (
+      {toastMessage?.page === activeTab && (
         <div role="status" className={'toast ' + toastMessage.type}>
           {toastMessage.msg}
         </div>
@@ -386,16 +388,14 @@ function Vault({ onLock }) {
       {activeTab === 'overview' && (
         <Overview
           go={setActiveTab}
-          online={hardwareOnline}
           activity={activity}
           wallet={walletAddress}
           status={blockchainStatus}
-          connect={handleConnectWallet}
-          connecting={isConnectingWallet}
         />
       )}
       {activeTab === 'ingest' && (
         <VaultStore
+          sameCarrier={carrierImage && carrierImage === outputSource}
           password={password}
           setPassword={setPassword}
           strength={strength}
