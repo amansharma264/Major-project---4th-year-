@@ -71,6 +71,10 @@ test('hosted owner, signed heartbeat, ticket exchange, replay and emergency lock
   const auth = await call('owner', { password });
   assert.equal(auth.status, 200);
   const cookie = auth.headers.get('set-cookie').split(';')[0];
+  const previous = process.env.VAULT_OWNER_HASH;
+  process.env.VAULT_OWNER_HASH = random();
+  assert.equal((await call('status', undefined, cookie)).status, 401);
+  process.env.VAULT_OWNER_HASH = previous;
   await send('heartbeat', beat);
   const waiting = (await (await call('status', undefined, cookie)).json()).hardware;
   assert.ok(waiting.pendingSeconds > 0 && waiting.pendingSeconds <= 180);

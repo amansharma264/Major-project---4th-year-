@@ -64,6 +64,18 @@ function files() {
   return paths.map((file) => ({ file, data: readFileSync(file, 'base64'), encoding: 'base64' }));
 }
 async function main() {
+  const rotate = process.argv.includes('--change-password');
+  const password = env.NEW_CLOUD_PASSWORD;
+  const confirmation = env.CONFIRM_CLOUD_PASSWORD;
+  delete env.NEW_CLOUD_PASSWORD;
+  delete env.CONFIRM_CLOUD_PASSWORD;
+  if (rotate) {
+    if (!managed || !stored?.project || !stored.team || !/^triple-shield-[0-9a-f]{10}$/.test(name))
+      throw Error('No existing managed project.');
+    if (!password || password !== confirmation || password.trim() !== password ||
+        Array.from(password).length < 8 || password.length > 256 || /[\r\n]/.test(password))
+      throw Error('Choose matching passwords of 8–256 characters without surrounding whitespace.');
+  }
   const sources = files();
   if (process.argv.includes('--check')) {
     console.log(
@@ -84,6 +96,13 @@ async function main() {
     return;
   }
   let project = stored?.project;
+  if (rotate) {
+    const updated = await api(`/v10/projects/${project}/env?upsert=true`, {
+      key: 'VAULT_OWNER_HASH', target: ['production'], type: 'sensitive',
+      value: ownerHash(password, origin),
+    });
+    if (updated.failed?.length || updated.error) throw Error('Vercel password update failed.');
+  }
   if (!project) {
     if (managed && existsSync('.vercel/project.json')) throw Error('Existing Vercel link detected.');
     const password = managed ? readFileSync(0, 'utf8').trim() : env.VAULT_ACCESS_KEY;
@@ -150,6 +169,15 @@ async function main() {
   });
   writeFileSync(link, JSON.stringify({ name, team, project, deployment: deployed.id }));
   console.log('Production deployment submitted:', origin);
+  if (rotate) {
+    execFileSync(env.VERCEL_CLI || 'vercel',
+      ['inspect', deployed.id, '--wait', '--timeout', '4m', '--scope', team], { stdio: 'pipe' });
+    const current = await api(`/v13/deployments/${deployed.id}`);
+    if (current.readyState !== 'READY') throw Error('Vercel deployment is not ready.');
+    execFileSync(process.execPath, ['scripts/check-hosted.mjs', '--owner'], {
+      input: password, stdio: ['pipe', 'inherit', 'inherit'],
+    });
+  }
 }
 main().catch((error) => {
   console.error(

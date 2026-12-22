@@ -48,7 +48,8 @@ const commit = `if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 en
 redis.call('SET',KEYS[1],ARGV[2],'EX',86400)
 return 1`;
 export function namespace() {
-  return 'ts:' + sign('state:' + process.env.VAULT_ORIGIN).slice(0, 24) + ':';
+  const identity = process.env.VAULT_OWNER_HASH || process.env.VAULT_OWNER_ID || '';
+  return 'ts:' + sign(`state:${process.env.VAULT_ORIGIN}:${identity}`).slice(0, 24) + ':';
 }
 export async function transaction(change, run = command) {
   const key = namespace() + 'state';

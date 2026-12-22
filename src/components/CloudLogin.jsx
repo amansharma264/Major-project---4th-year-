@@ -49,7 +49,7 @@ export default function CloudLogin({ account, onReady }) {
             </label>
           )}
           <label>
-            {account ? 'Account password' : 'Cloud access key'}
+            {account ? 'Account password' : 'Cloud password'}
             <input
               required
               type="password"
