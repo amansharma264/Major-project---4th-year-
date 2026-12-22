@@ -16,8 +16,8 @@ output{position:sticky;top:0;background:#0b1017;padding:10px 0;z-index:1}
 <select aria-label="Nearby networks" hidden></select>
 <label>Wi-Fi name (2.4 GHz)<input name="ssid" required maxlength="32"></label>
 <label>Wi-Fi password (blank for open networks)<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="63"></label>
-<label>Vault computer’s LAN IPv4<input name="host" placeholder="Blank for auto discovery"></label>
-<label>HTTP port<input type="number" name="port" min="1" max="65535" required value="3000"></label>
+<label>LAN IPv4 or project.vercel.app<input name="host" placeholder="Blank for LAN discovery" oninput="if(this.value.endsWith('.vercel.app'))this.form.elements.port.value=443"></label>
+<label>Port (443 for Vercel HTTPS)<input type="number" name="port" min="1" max="65535" required value="3000"></label>
 <button value="test">Test without saving</button><button value="save">Save &amp; connect</button>
 <button type="button" id="refresh">Refresh status</button>
 <details><summary>Saved networks</summary><div id="profiles"></div><button type="button" id="reconnect">Reconnect now</button></details>
@@ -43,7 +43,7 @@ async function run(action,initial=false,ssid){
   const data=await r.json();
   status.textContent=messages[data.result]||'Unexpected response.';
   document.querySelector('#info').textContent=data.connected?`${data.ssid} · ${data.ip} · ${data.rssi} dBm`:'Wi-Fi disconnected';
-  if(initial && data.url){const url=new URL(data.url);fields.ssid.value=data.ssid;fields.host.value=url.hostname;fields.port.value=url.port||80}
+  if(initial && data.url){const url=new URL(data.url);fields.ssid.value=data.ssid;fields.host.value=url.hostname;fields.port.value=url.port||(url.protocol==='https:'?443:80)}
   if(data.networks){
     networks.replaceChildren(new Option('Select network…',''));
     for(const n of data.networks)if(n.ssid)networks.add(new Option(`${n.ssid} (${n.rssi} dBm)`,n.ssid));

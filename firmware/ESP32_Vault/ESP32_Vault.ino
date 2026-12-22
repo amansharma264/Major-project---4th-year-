@@ -215,7 +215,7 @@ void accessDenied(int attemptsLeft = -1, bool isServerLocked = false) {
 // ===== SEND KEYPAD EVENT TO NEXT.JS SERVER =====
 // Sends keystroke count or clear events. NEVER sends raw PIN in event.
 void sendKeypadEvent(const char* eventType, int count = 0) {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED || cloudProfile()) return;
 
   String payload = "";
   if (strcmp(eventType, "digit") == 0) {
@@ -233,9 +233,9 @@ void sendHeartbeat() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   JsonDocument data;
-  data["version"]="3.0";
+  data["version"]="4.0";
   data["emergency"]=emergency;
-  data["ssid"]=WiFi.SSID();
+  if(!cloudProfile())data["ssid"]=WiFi.SSID();
   data["profiles"]=profileCount;
   data["rssi"]=WiFi.RSSI();
   data["uptime"]=millis()/1000;
@@ -368,7 +368,8 @@ void loop() {
     showEntry();
   }
   // 2. Periodic Heartbeat to Server (every 3.5s)
-  if (millis() - lastHeartbeatTime >= HEARTBEAT_INTERVAL) {
+  if (millis() - lastHeartbeatTime >= (cloudProfile() ? 30000UL : HEARTBEAT_INTERVAL) ||
+      (online && !lastHeartbeatTime)) {
     lastHeartbeatTime = millis();
     sendHeartbeat();
   }

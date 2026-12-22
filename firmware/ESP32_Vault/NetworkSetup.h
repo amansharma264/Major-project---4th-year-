@@ -3,6 +3,8 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WebServer.h>
+#include <WiFiClientSecure.h>
+#include "TrustedRoots.h"
 #include <mbedtls/md.h>
 
 #include "SetupPage.h"
@@ -116,14 +118,52 @@ String hexBytes(const uint8_t* data, size_t count) {
   return text;
 }
 
-String tag(const String& payload) {
+String signWith(const char* key, const String& payload) {
   uint8_t proof[32];
   if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
-                      (const uint8_t*)PAIRING_KEY, strlen(PAIRING_KEY),
+                      (const uint8_t*)key, strlen(key),
                       (const uint8_t*)payload.c_str(), payload.length(),
                       proof) != 0)
     return "";
   return hexBytes(proof, 32);
+}
+
+String tag(const String& payload) {
+  return signWith(PAIRING_KEY, payload);
+}
+
+String transportTag(const String& payload, bool cloud) {
+  if (!cloud) return tag(payload);
+  String key = tag("cloud-device-v1");
+  if (key.length() != 64) return "";
+  return signWith(key.c_str(), payload);
+}
+
+bool vercelHost(const String& host) {
+  if (!host.endsWith(".vercel.app")) return false;
+  int length = host.length() - 11;
+  if (length < 1 || length > 63 || host[0]=='-' || host[length-1]=='-') return false;
+  for (int i=0;i<length;i++) if (!isalnum(host[i]) && host[i]!='-') return false;
+  return true;
+}
+
+bool cloudProfile() { return network.url.startsWith("https://"); }
+
+bool beginVault(HTTPClient& http, WiFiClientSecure& tls, const String& url, const String& path) {
+  if (!url.startsWith("https://")) return http.begin(url + path);
+  if (!vercelHost(url.substring(8))) return false;
+  // TLS validation needs real time after a cold boot.
+  if (time(nullptr)<1735689600) {
+    configTime(0,0,"time.google.com","pool.ntp.org");
+    unsigned long start=millis();
+    while(time(nullptr)<1735689600 && millis()-start<4500) delay(50);
+    if(time(nullptr)<1735689600)return false;
+  }
+  tls.setCACert(TRUSTED_ROOTS);
+  tls.setHandshakeTimeout(8);
+  http.setConnectTimeout(8000);
+  http.setTimeout(10000);
+  return http.begin(tls,url+path);
 }
 
 bool verifyLocalPin(const String& pin) {
@@ -135,19 +175,23 @@ bool probeServer(const String& url) {
   uint8_t random[16];
   esp_fill_random(random, sizeof(random));
   String challenge = hexBytes(random, sizeof(random));
+  bool cloud = url.startsWith("https://");
+  WiFiClientSecure tls;
   HTTPClient http;
   http.setConnectTimeout(3500);
   http.setTimeout(5000);
-  if (!http.begin(url + "/api/network/probe")) return false;
+  if (!beginVault(http,tls,url,"/api/network/probe")) return false;
   const char* headers[] = {"X-Vault-Nonce"};
   http.collectHeaders(headers, 1);
   http.addHeader("X-Vault-Challenge", challenge);
   http.addHeader("X-Vault-Version", "2");
+  if(cloud)http.addHeader("X-Vault-Device",transportTag("probe:"+challenge,true));
   int status = http.POST("{}");
   serverNonce = http.header("X-Vault-Nonce");
+  String expected=transportTag("vault-setup:" + challenge + serverNonce,cloud);
   bool valid =
       status == 200 && serverNonce.length() == 32 && http.getSize() <= 64 &&
-      http.getString() == tag("vault-setup:" + challenge + serverNonce);
+      expected.length()==64 && http.getString() == expected;
   http.end();
   return valid;
 }
@@ -170,20 +214,21 @@ bool discover(String& url) {
 int postDevice(const String& action, const String& payload) {
   static unsigned long lastDiscovery = 0;
   if (!probeServer(network.url)) {
-    if (action != "heartbeat" ||
+    if (cloudProfile() || action != "heartbeat" ||
         (lastDiscovery && millis() - lastDiscovery < 30000))
       return -1;
     lastDiscovery = millis();
     if (!discover(network.url)) return -1;
     profiles[activeProfile].url = network.url;
   }
+  WiFiClientSecure tls;
   HTTPClient http;
-  if (!http.begin(network.url + "/api/hardware/" + action)) return -1;
   http.setTimeout(3000);
+  if (!beginVault(http,tls,network.url,"/api/hardware/" + action)) return -1;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Vault-Nonce", serverNonce);
   http.addHeader("X-Vault-Signature",
-                 tag(action + ":" + serverNonce + ":" + payload));
+                 transportTag(action + ":" + serverNonce + ":" + payload,cloudProfile()));
   int status = http.POST(payload);
   serverReply = status > 0 ? http.getString() : "";
   http.end();
@@ -201,12 +246,15 @@ String tryNetwork(JsonDocument& request, bool save) {
   String ssid = request["ssid"] | "";
   String password = request["password"] | "";
   String host = request["host"] | "";
+  host.toLowerCase();
+  bool cloud=vercelHost(host);
   int port = request["port"] | 0;
   if (!ssid.length() || ssid.length() > 32 ||
       (password.length() && password.length() < 8) || password.length() > 63 ||
-      (host.length() && !privateAddress(host)) || port < 1 || port > 65535)
+      (cloud ? port!=443 : (host.length() && !privateAddress(host))) || port < 1 || port > 65535)
     return "invalid";
   Network trial = {ssid, password, "http://" + host + ":" + String(port)};
+  if(cloud)trial.url="https://"+host;
   joinNetwork(trial);
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) delay(100);
@@ -286,7 +334,7 @@ void authorizeUsb(JsonDocument& input, JsonDocument& reply, bool login) {
       if (key == '#' && pin.length() == 4) {
         bool ok = verifyLocalPin(pin);
         reply["verified"] = ok;
-        reply["signature"] = tag("usb:" + nonce + (ok ? ":yes" : ":no"));
+        reply["signature"] = transportTag("usb:" + nonce + (ok ? ":yes" : ":no"),input["cloud"]==true);
         reply["result"] = "signed";
         if (ok) wrongAttempts = 0;
         else if (++wrongAttempts >= MAX_ATTEMPTS) {
@@ -346,7 +394,7 @@ String setupCommand(const String& line) {
   } else
     reply["result"] = "invalid";
   reply["url"] = network.url;
-  reply["version"] = "3.0";
+  reply["version"] = "4.0";
   JsonArray names = reply["profiles"].to<JsonArray>();
   for (int i = 0; i < profileCount; i++) names.add(profiles[i].ssid);
   reply["ssid"] = network.ssid;
