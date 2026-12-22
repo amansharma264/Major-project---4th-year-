@@ -15,6 +15,7 @@ Built with Next.js 16 (App Router), React 19, Tailwind CSS 4, `crypto-js`, `ethe
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
+- [ESP32 Wi-Fi setup](#esp32-wi-fi-setup)
 - [Smart Contract Setup (Layer 3)](#smart-contract-setup-layer-3)
 - [Usage Guide](#usage-guide)
 - [API Reference](#api-reference)
@@ -103,6 +104,27 @@ npm run lint   # eslint
 ```
 
 ---
+
+## ESP32 Wi-Fi setup
+
+Use the existing keypad and OLED. **One firmware update is required** before the device understands setup commands. Configuration does not change the vault PIN or the encryption format.
+
+1. Match `ESP32_DEVICE_TOKEN` in the sketch to the server's `.env.local`. The existing Wi-Fi and server constants are fallback defaults. Avoid committing personal credentials. The board uses the saved profile until you reset it.
+2. With PlatformIO installed, run `pio run -d firmware` from this project to compile for `esp32dev`. To flash, confirm the board's port, close the serial monitor and run `pio run -d firmware -t upload --upload-port COM3` (replace `COM3` if different). Alternatively open `firmware/ESP32_Vault/ESP32_Vault.ino` in Arduino IDE with the ESP32 core, ArduinoJson 7 and the libraries in `firmware/platformio.ini`.
+3. Start the dashboard with `npm run dev` and open `http://localhost:3000` on the computer. Use the actual port printed by Next.js. The ESP32 needs a **LAN-accessible** HTTP server on a trusted network. A preview listening on `127.0.0.1` alone is not reachable from the board. Allow the port on the private network and avoid guest networks with client isolation.
+
+### USB (desktop Chrome or Edge)
+
+- Choose **Wi-Fi settings → Connect USB** on the login page or dashboard and select the ESP32 serial port. Opening the port can reboot the board; wait for the PIN screen.
+- With no digits entered, press **A on the physical keypad**, then **Refresh status**. The virtual keypad cannot authorize setup.
+- Scan or type the 2.4 GHz SSID. Enter the password (8–63 bytes; leave blank only for open networks). Use **Detect IP** on localhost or enter the computer's private IPv4 address and port. Choose the adapter reachable from the ESP32, not a VPN or loopback address.
+- **Test connection** checks Wi-Fi and the vault server, then reconnects to the old network. **Save & connect** repeats the checks and stores a single profile on the ESP32 only after success. Click **Refresh status** for device IP and RSSI. Press **D** to resume PIN entry, then close the dialog.
+
+### Phone or laptop (no USB)
+
+Press **B** on the empty PIN screen. Join the temporary `Vault-…` hotspot with the random password on the OLED. Stay connected without internet. Open **http://192.168.4.1** and use the same scan, test and save controls. Enter the vault computer's address manually. If the hotspot switches channel when the ESP32 connects, rejoin it and refresh status before retrying. Press **D** to finish.
+
+Both modes pause keypad login and ordinary heartbeats and close after five minutes. **Device controls → Reset network** removes the saved profile and reboots using firmware defaults. Wi-Fi credentials travel over USB or the password-protected local hotspot, not through the Next.js API. Saved credentials are in device NVS, not encrypted by this sketch. The server probe checks the shared device token; existing LAN traffic still uses HTTP.
 
 ## Getting Started
 

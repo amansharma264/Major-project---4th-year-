@@ -160,7 +160,7 @@ void showEntry() {
 
   display.setTextSize(1);
   display.setCursor(0, 56);
-  display.print("*: CLR  #: SUBMIT");
+  display.print(enteredPassword.length() ? "*: CLR  #: SUBMIT" : "A: USB  B: WiFi setup");
 
   display.display();
 }
@@ -221,13 +221,15 @@ void accessDenied(int attemptsLeft = -1, bool isServerLocked = false) {
   }
 }
 
+#include "NetworkSetup.h"
+
 // ===== SEND KEYPAD EVENT TO NEXT.JS SERVER =====
 // Sends keystroke count or clear events. NEVER sends raw PIN in event.
 void sendKeypadEvent(const char* eventType, int count = 0) {
   if (WiFi.status() != WL_CONNECTED) return;
 
   HTTPClient http;
-  String url = String(VAULT_SERVER_URL) + "/api/hardware/event";
+  String url = network.url + "/api/hardware/event";
 
   http.begin(url);
   http.addHeader("Content-Type", "application/json");
@@ -256,7 +258,7 @@ void sendHeartbeat() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   HTTPClient http;
-  String url = String(VAULT_SERVER_URL) + "/api/hardware/heartbeat";
+  String url = network.url + "/api/hardware/heartbeat";
 
   http.begin(url);
   http.addHeader("X-ESP32-Token", ESP32_DEVICE_TOKEN);
@@ -293,7 +295,7 @@ void submitPinToServer(const String& pin) {
   beep(60);
 
   HTTPClient http;
-  String url = String(VAULT_SERVER_URL) + "/api/hardware/submit";
+  String url = network.url + "/api/hardware/submit";
 
   http.begin(url);
   http.addHeader("Content-Type", "application/json");
@@ -325,7 +327,8 @@ void submitPinToServer(const String& pin) {
     // Network or Server error
     digitalWrite(RED_LED, HIGH);
     beep(300);
-    showMessage("SERVER ERROR", "HTTP Code: " + String(httpCode), "Check LAN IP / URL");
+    String errorLine = "HTTP Code: " + String(httpCode);
+    showMessage("SERVER ERR", errorLine.c_str(), "Check LAN IP / URL");
     delay(2000);
     digitalWrite(RED_LED, LOW);
     enteredPassword = "";
@@ -337,12 +340,11 @@ void submitPinToServer(const String& pin) {
 
 // ===== WI-FI CONNECTION SETUP =====
 void connectWiFi() {
-  showMessage("WIFI CONNECT", "Connecting to:", WIFI_SSID);
-  Serial.print("Connecting to Wi-Fi: ");
-  Serial.println(WIFI_SSID);
+  loadNetwork();
+  showMessage("WI-FI", "Connecting to:", network.ssid.c_str());
 
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  joinNetwork(network);
 
   unsigned long startAttempt = millis();
   int dotCount = 0;
@@ -414,6 +416,7 @@ void setup() {
 
 // ===== MAIN LOOP =====
 void loop() {
+  if (serviceSetup()) return;
   // 1. Check & Enforce Lockout
   if (locked) {
     if (millis() - lockStart >= LOCK_TIME) {
@@ -451,7 +454,10 @@ void loop() {
 
   // Visual & Audio Keypress Feedback
   beep(40);
-  Serial.printf("[KEYPAD] Key pressed: '%c' | Current buffer length: %d\n", key, enteredPassword.length());
+  if ((key == 'A' || key == 'B') && enteredPassword.length() == 0) {
+    startSetup(key == 'B');
+    return;
+  }
 
   // CLR BUTTON: *
   if (key == '*') {
