@@ -4,12 +4,31 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { command, ownerHash } from '../src/lib/cloudStore.js';
 
 const env = process.env;
+const managed = process.argv.includes('--managed');
 const link = '.vercel/triple-shield.json';
 const stored = existsSync(link) ? JSON.parse(readFileSync(link, 'utf8')) : null;
 const name = stored?.name || `triple-shield-${randomBytes(5).toString('hex')}`;
 const origin = `https://${name}.vercel.app`;
 let team = stored?.team || env.VERCEL_TEAM_ID;
 async function api(path, data) {
+  if (managed) {
+    const args = ['api', path, '--raw', '--non-interactive'];
+    if (team) args.push('--scope', team);
+    if (data) args.push('--input', '-', '-X', 'POST');
+    let output;
+    try {
+      output = execFileSync(env.VERCEL_CLI || 'vercel', args, {
+        encoding: 'utf8',
+        input: data ? JSON.stringify(data) : undefined,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        maxBuffer: 8 * 1024 * 1024,
+      });
+    } catch (error) {
+      const code = String(error.stderr || '').match(/\b[45]\d\d\b/)?.[0] || 'request error';
+      throw Error(`Vercel ${path}: ${code}`);
+    }
+    return JSON.parse(output);
+  }
   const url = new URL('https://api.vercel.com' + path);
   if (team) url.searchParams.set('teamId', team);
   const response = await fetch(url, {
@@ -52,7 +71,7 @@ async function main() {
     );
     return;
   }
-  if (!env.VERCEL_TOKEN) throw Error('Vercel token required.');
+  if (!managed && !env.VERCEL_TOKEN) throw Error('Vercel token required.');
   if (!team) {
     const { teams } = await api('/v2/teams');
     if (teams.length !== 1) throw Error('Specify VERCEL_TEAM_ID for the intended workspace.');
@@ -66,7 +85,8 @@ async function main() {
   }
   let project = stored?.project;
   if (!project) {
-    const password = env.VAULT_ACCESS_KEY;
+    if (managed && existsSync('.vercel/project.json')) throw Error('Existing Vercel link detected.');
+    const password = managed ? readFileSync(0, 'utf8').trim() : env.VAULT_ACCESS_KEY;
     if (!password || password.trim() !== password || password.length < 20 || password.length > 256)
       throw Error('Choose a unique cloud access key of 20–256 characters.');
     const pairing = readFileSync('.env.local', 'utf8').match(
@@ -76,19 +96,24 @@ async function main() {
     const derived = createHmac('sha256', pairing).update('cloud-device-v1').digest('hex');
     const test = 'ts:check:' + randomBytes(16).toString('hex');
     if (
-      (await command('SET', test, 'ok', 'EX', 30)) !== 'OK' ||
-      (await command('GETDEL', test)) !== 'ok' ||
-      (await command('EVAL', 'return 1', 0)) !== 1
+      !managed &&
+      ((await command('SET', test, 'ok', 'EX', 30)) !== 'OK' ||
+        (await command('GETDEL', test)) !== 'ok' ||
+        (await command('EVAL', 'return 1', 0)) !== 1)
     )
       throw Error('Redis validation failed.');
-    console.log('Redis read, write and atomic commands verified.');
+    if (!managed) console.log('Redis read, write and atomic commands verified.');
     const settings = {
       VAULT_CLOUD: '1',
       VAULT_ORIGIN: origin,
       VAULT_OWNER_HASH: ownerHash(password, origin),
       VAULT_CLOUD_DEVICE_KEY: derived,
-      UPSTASH_REDIS_REST_URL: env.UPSTASH_REDIS_REST_URL,
-      UPSTASH_REDIS_REST_TOKEN: env.UPSTASH_REDIS_REST_TOKEN,
+      ...(!managed
+        ? {
+            UPSTASH_REDIS_REST_URL: env.UPSTASH_REDIS_REST_URL,
+            UPSTASH_REDIS_REST_TOKEN: env.UPSTASH_REDIS_REST_TOKEN,
+          }
+        : {}),
     };
     const environmentVariables = Object.entries(settings).map(([key, value]) => ({
       key,
@@ -103,8 +128,18 @@ async function main() {
       environmentVariables,
     });
     project = created.id;
+    if (!project || created.name !== name) throw Error('Vercel project not confirmed.');
     mkdirSync('.vercel', { recursive: true });
     writeFileSync(link, JSON.stringify({ name, team, project }), { flag: 'wx' });
+    if (managed) {
+      writeFileSync(
+        '.vercel/project.json',
+        JSON.stringify({ projectId: project, orgId: team, projectName: name }),
+        { flag: 'wx' },
+      );
+      console.log('Project created. Connect Redis before deployment:', name);
+      return;
+    }
   }
   const deployed = await api('/v13/deployments', {
     name,
