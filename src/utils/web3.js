@@ -7,16 +7,32 @@ const CONTRACT_ABI = [
   'function verifyHash(string memory _imageHash) public view returns (bool, uint256, address)',
 ];
 
+const SEPOLIA = 11155111n;
+
 export async function connectWallet() {
-  if (typeof window.ethereum !== 'undefined') {
-    const provider = new ethers.BrowserProvider(window.ethereum);
-    if ((await provider.getNetwork()).chainId !== 11155111n)
-      throw Error('Switch your wallet to Ethereum Sepolia.');
-    await provider.send('eth_requestAccounts', []);
+  const wallet = window.ethereum;
+  if (!wallet?.request) throw Error('Enable MetaMask in this browser profile and reload the page.');
+  try {
+    if (BigInt(await wallet.request({ method: 'eth_chainId' })) !== SEPOLIA) {
+      await wallet.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: ethers.toQuantity(SEPOLIA) }],
+      });
+    }
+    // Bind ethers after the switch so it never caches the previous chain.
+    const provider = new ethers.BrowserProvider(wallet, SEPOLIA);
+    if (BigInt(await wallet.request({ method: 'eth_chainId' })) !== SEPOLIA)
+      throw Error('Select Ethereum Sepolia in MetaMask and try again.');
+    await wallet.request({ method: 'eth_requestAccounts' });
     const signer = await provider.getSigner();
+    await provider.getNetwork();
     return { provider, signer };
-  } else {
-    throw new Error('MetaMask is not installed');
+  } catch (error) {
+    if (error.code === 4001) throw Error('Wallet request cancelled. Click Connect Wallet to retry.');
+    if (error.code === -32002) throw Error('Open MetaMask to finish the pending request.');
+    if (error.code === 4902)
+      throw Error('In MetaMask, open Networks, enable Show test networks and select Sepolia.');
+    throw error;
   }
 }
 
