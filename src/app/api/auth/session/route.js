@@ -6,7 +6,7 @@ import { localBrowser } from '@/lib/device';
 export async function POST(request) {
   if (!localBrowser(request)) return new Response(null, { status: 403 });
   const body = await request.json().catch(() => null);
-  const ok = touchSession(request.cookies.get(SESSION_COOKIE_NAME)?.value, body?.minutes);
+  const ok = touchSession(request.cookies.get(SESSION_COOKIE_NAME)?.value, body?.minutes,body?.grace);
   return new Response(null, { status: ok ? 204 : 401 });
 }
 

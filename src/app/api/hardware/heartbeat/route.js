@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { recordHeartbeat, isLocked, getRemainingLockoutSeconds } from '@/lib/hardwareState';
 import { readDevice } from '@/lib/device';
+import { emergencyLock } from '@/lib/hardwareState';
+import { revokeAll } from '@/lib/auth';
 
 export async function POST(request) {
   try {
@@ -14,6 +16,10 @@ export async function POST(request) {
 
     const { ssid, rssi, uptime, heap, version, profiles } = device.data;
     recordHeartbeat(ip, device.paired ? { ssid, rssi, uptime, heap, version, profiles } : null);
+    if(device.paired && device.data.emergency===true){
+      emergencyLock();
+      revokeAll();
+    }
 
     return NextResponse.json({
       success: true,

@@ -24,6 +24,31 @@ const MAX_ATTEMPTS = 3;
 const LOCKOUT_DURATION_MS = 30000; // 30 seconds
 const HEARTBEAT_TIMEOUT_MS = 8000; // 8 seconds offline threshold
 
+export function logEvent(text) {
+  state.history ??= [];
+  state.history.unshift({text, time: new Date().toISOString()});
+  state.history.length=Math.min(state.history.length,100);
+}
+
+export function emergencyLock() {
+  state.activeUnlockTicket=null;
+  state.usb=null;
+  logEvent('Emergency lock');
+}
+
+export function usbChallenge(browser) {
+  if (!browser || browser!==state.browser || state.browserUntil<=Date.now() || isLocked()) return null;
+  const nonce=crypto.randomBytes(16).toString('hex');
+  state.usb={browser,nonce,until:Date.now()+30000};
+  return nonce;
+}
+export function consumeUsb(browser,nonce) {
+  const challenge=state.usb;
+  if(!challenge || challenge.browser!==browser || browser!==state.browser || challenge.nonce!==nonce || challenge.until<=Date.now())return false;
+  state.usb=null;
+  return true;
+}
+
 export function armBrowser() {
   state.browser = crypto.randomUUID();
   state.activeUnlockTicket = null;
@@ -49,6 +74,8 @@ export function getRemainingLockoutSeconds() {
 }
 
 export function recordHeartbeat(ip = null, diagnostics = null) {
+  if(!isDeviceOnline())logEvent('Hardware connected');
+  if(state.diagnostics && diagnostics && state.diagnostics.ssid!==diagnostics.ssid)logEvent('Wi-Fi changed');
   state.diagnostics = diagnostics;
   state.lastHeartbeat = Date.now();
   if (ip) state.deviceIp = ip;
@@ -98,6 +125,7 @@ export function recordVerification(valid, source = 'hardware') {
   }
 
   if (valid) {
+    logEvent('PIN accepted');
     // Correct PIN
     state.wrongAttempts = 0;
     state.pinLength = 0;
@@ -121,11 +149,13 @@ export function recordVerification(valid, source = 'hardware') {
   } else {
     // Wrong PIN
     state.wrongAttempts += 1;
+    logEvent('PIN rejected');
     state.pinLength = 0;
     const remainingAttempts = Math.max(0, MAX_ATTEMPTS - state.wrongAttempts);
 
     if (state.wrongAttempts >= MAX_ATTEMPTS) {
       state.lockedUntil = Date.now() + LOCKOUT_DURATION_MS;
+      logEvent('Keypad locked');
       state.latestEvent = {
         type: 'locked',
         remaining: 30,
@@ -181,7 +211,7 @@ export function getPublicHardwareState(browser, authenticated = false) {
 
   return {
     paired: Boolean(owner),
-    ...(authenticated ? { diagnostics: state.diagnostics, ip: state.deviceIp } : {}),
+    ...(authenticated ? { diagnostics: state.diagnostics, ip: state.deviceIp, history:state.history || [] } : {}),
     deviceConnected: online,
     lastHeartbeat: state.lastHeartbeat,
     pinLength: state.pinLength,

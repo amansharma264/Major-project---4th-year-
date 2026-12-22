@@ -782,7 +782,9 @@ figcaption {
     bottom: 0;
     inset-inline: 0;
     z-index: 10;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(72px,1fr);
+    overflow-x:auto;
     gap: 2px;
     height: var(--nav-height);
     background: var(--rail);
@@ -1045,3 +1047,11 @@ body:has(.settings[open]) {
 .generator input[type='range'] {
   accent-color: var(--jade);
 }
+.tools {margin-top:18px;overflow-wrap:anywhere}
+.tools .row{flex-wrap:wrap;gap:10px}
+.tools :is(input:not([type=checkbox]),select,textarea){display:block;width:100%;min-width:0;padding:10px 12px;background:var(--well);border:1px solid var(--line);border-radius:8px;margin-top:6px;color:var(--ink)}
+.tools input[type=checkbox]{width:auto;accent-color:var(--jade)}
+.tools a{color:var(--blue);text-decoration:underline}
+.tools small,.tools p{color:var(--muted)}
+.tools svg{max-width:100%}
+@media(min-width:941px){aside{overflow-y:auto}}

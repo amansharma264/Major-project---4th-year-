@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Brand, Icon, Shield, Status } from './VaultUI';
 import DeviceSettings from './DeviceSettings';
+import UsbAction from './UsbAction';
 
 export default function HardwareLogin({ onAuthenticated }) {
   const [hardwareState, setHardwareState] = useState({
@@ -306,6 +307,7 @@ export default function HardwareLogin({ onAuthenticated }) {
           </div>
         )}
         <DeviceSettings />
+        <UsbAction />
       </section>
     </main>
   );

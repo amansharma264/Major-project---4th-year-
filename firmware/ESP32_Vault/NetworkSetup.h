@@ -262,6 +262,49 @@ String changePin(JsonDocument& request) {
   return result;
 }
 
+// Only the physical USB setup session may request a proof or file key.
+void authorizeUsb(JsonDocument& input, JsonDocument& reply, bool login) {
+  String nonce = input["nonce"] | "";
+  reply["result"] = "cancelled";
+  if (hotspot || locked || !oledAvailable || nonce.length() != 32) return;
+  for (int i=0;i<32;i++) if (!isxdigit(nonce[i])) return;
+  String pin;
+  unsigned long start = millis();
+  beep(85);
+  showMessage(login ? "USB login" : "File key", login ? "PIN then #" : "C: release key", "D: cancel");
+  while (millis() - start < 28000 && millis() - openedAt < SETUP_MS) {
+    char key = keypad.getKey();
+    if (key == 'D') break;
+    if (!login && key == 'C') {
+      reply["key"] = tag("file-v1:" + nonce);
+      reply["result"] = "approved";
+      break;
+    }
+    if (login && key) {
+      if (key == '*') pin = "";
+      if (isDigit(key) && pin.length() < 4) pin += key;
+      if (key == '#' && pin.length() == 4) {
+        bool ok = verifyLocalPin(pin);
+        reply["verified"] = ok;
+        reply["signature"] = tag("usb:" + nonce + (ok ? ":yes" : ":no"));
+        reply["result"] = "signed";
+        if (ok) wrongAttempts = 0;
+        else if (++wrongAttempts >= MAX_ATTEMPTS) {
+          locked = true;
+          lockStart = millis();
+          configuring = false;
+          showMessage("LOCKED", "Wait 30 seconds", "");
+          return;
+        }
+        break;
+      }
+      showMessage("USB login", "****" + (4 - pin.length()), "# submit / D cancel");
+    }
+    delay(5);
+  }
+  showMessage("USB setup", "D: return to vault", "");
+}
+
 String setupCommand(const String& line) {
   JsonDocument input, reply;
   if (line.length() > 1024 || deserializeJson(input, line))
@@ -271,6 +314,8 @@ String setupCommand(const String& line) {
   reply["id"] = input["id"] | 0;
   if (action == "status") {
     reply["result"] = lastResult;
+  } else if (action == "login" || action == "fileKey") {
+    authorizeUsb(input, reply, action == "login");
   } else if (action == "pin") {
     reply["result"] = changePin(input);
   } else if (action == "forget") {
@@ -301,7 +346,7 @@ String setupCommand(const String& line) {
   } else
     reply["result"] = "invalid";
   reply["url"] = network.url;
-  reply["version"] = "2.0";
+  reply["version"] = "3.0";
   JsonArray names = reply["profiles"].to<JsonArray>();
   for (int i = 0; i < profileCount; i++) names.add(profiles[i].ssid);
   reply["ssid"] = network.ssid;

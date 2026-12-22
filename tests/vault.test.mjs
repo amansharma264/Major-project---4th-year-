@@ -1,4 +1,19 @@
 import test from 'node:test';
+import {consumeUsb,usbChallenge,emergencyLock} from '../src/lib/hardwareState.js';
+
+test('USB challenges are browser scoped, single use and cancelled on lock',()=>{
+  const owner=armBrowser();
+  const nonce=usbChallenge(owner);
+  assert.ok(nonce);
+  assert.equal(consumeUsb('other',nonce),false);
+  assert.equal(consumeUsb(owner,nonce),true);
+  assert.equal(consumeUsb(owner,nonce),false);
+  const next=usbChallenge(owner);
+  recordVerification(true);
+  emergencyLock();
+  assert.equal(consumeUsb(owner,next),false);
+  assert.equal(getPublicHardwareState(owner).unlockTicket,null);
+});
 import assert from 'node:assert/strict';
 import CryptoJS from 'crypto-js';
 import { encryptData, decryptData, randomPassword, groups } from '../src/utils/crypto.js';

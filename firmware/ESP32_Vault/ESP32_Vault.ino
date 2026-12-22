@@ -228,11 +228,13 @@ void sendKeypadEvent(const char* eventType, int count = 0) {
 }
 
 // ===== SEND PERIODIC HEARTBEAT =====
+bool emergency = false;
 void sendHeartbeat() {
   if (WiFi.status() != WL_CONNECTED) return;
 
   JsonDocument data;
-  data["version"]="2.0";
+  data["version"]="3.0";
+  data["emergency"]=emergency;
   data["ssid"]=WiFi.SSID();
   data["profiles"]=profileCount;
   data["rssi"]=WiFi.RSSI();
@@ -240,7 +242,9 @@ void sendHeartbeat() {
   data["heap"]=ESP.getFreeHeap();
   String payload;
   serializeJson(data,payload);
-  if (postDevice("heartbeat",payload)==200 && serverReply.indexOf("\"locked\":true")>=0 && !locked){
+  if (postDevice("heartbeat",payload)!=200) return;
+  emergency=false;
+  if (serverReply.indexOf("\"locked\":true")>=0 && !locked){
     locked=true;
     lockStart=millis();
     showMessage("LOCKED!", "Server Lockdown", "Wait 30 seconds");
@@ -380,6 +384,22 @@ void loop() {
   char key = keypad.getKey();
 
   if (key == NO_KEY) {
+    return;
+  }
+  if (key == 'D') {
+    unsigned long start=millis();
+    while (millis()-start < 1200) {
+      keypad.getKeys();
+      if (keypad.getState()!=PRESSED && keypad.getState()!=HOLD) return;
+      delay(10);
+    }
+    enteredPassword="";
+    emergency=true;
+    beep(300);
+    sendHeartbeat();
+    showMessage("Emergency lock",emergency?"Pending network":"Request sent","");
+    delay(850);
+    showEntry();
     return;
   }
 

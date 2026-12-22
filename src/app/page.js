@@ -8,6 +8,7 @@ import HardwareLogin from '@/components/HardwareLogin';
 import { Dashboard, Overview, Specs, Audit } from '@/components/Dashboard';
 import VaultStore from '@/components/VaultStore';
 import VaultRetrieve from '@/components/VaultRetrieve';
+import {SecurityCenter} from '@/components/SecurityCenter';
 
 export default function Home() {
   // Authentication & Hardware Security Gateway
@@ -48,6 +49,7 @@ export default function Home() {
 function eventEntry(text) {
   return {
     text,
+    at:Date.now(),
     time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
   };
 }
@@ -56,11 +58,13 @@ function eventEntry(text) {
 function Vault({ onLock }) {
   const [hardware, setHardware] = useState({});
   const [minutes, setMinutes] = useState(5);
+  const [grace,setGrace]=useState(0);
+  const [signal,setSignal]=useState([]);
   const recovery = useRef(0);
   const [activity, setActivity] = useState(() => [eventEntry('Vault unlocked')]);
   function record(text) {
     const entry = eventEntry(text);
-    setActivity((previous) => [entry, ...previous].slice(0, 8));
+    setActivity((previous) => [entry, ...previous].slice(0, 100));
   }
   const timer = useRef(null);
   const carrier = useRef(null);
@@ -113,7 +117,9 @@ function Vault({ onLock }) {
   // Track Hardware Online Status while authenticated
   useEffect(() => {
     let disposed = false;
+    let lastSeen=Date.now();
     const checkHw = async () => {
+      if(grace && Date.now()-lastSeen>grace*1000){onLock();return}
       try {
         const res = await fetch('/api/auth/status', { cache: 'no-store' });
         if (res.ok) {
@@ -124,6 +130,9 @@ function Vault({ onLock }) {
             return;
           }
           setHardware(data.hardware);
+          if(data.hardware.deviceConnected)lastSeen=Date.now();
+          const db=data.hardware.diagnostics?.rssi;
+          setSignal(old=>[...old.slice(-59),data.hardware.deviceConnected&&Number.isFinite(db)?db:null]);
         }
       } catch {
         if (!disposed) setHardware({});
@@ -135,7 +144,7 @@ function Vault({ onLock }) {
       disposed = true;
       clearInterval(interval);
     };
-  }, [onLock]);
+  }, [onLock,grace]);
 
   useEffect(() => {
     const duration = minutes * 60000;
@@ -161,7 +170,7 @@ function Vault({ onLock }) {
       fetch('/api/auth/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ minutes }),
+        body: JSON.stringify({ minutes,grace }),
       }).catch(() => {});
     };
     const events = ['pointerdown', 'keydown', 'wheel', 'input'];
@@ -174,7 +183,7 @@ function Vault({ onLock }) {
       events.forEach((name) => window.removeEventListener(name, touch));
       document.removeEventListener('visibilitychange', check);
     };
-  }, [minutes, onLock]);
+  }, [minutes, grace,onLock]);
 
   // Handle Logout & Lock
   const handleLogout = onLock;
@@ -445,9 +454,11 @@ function Vault({ onLock }) {
         <Overview
           hardware={hardware}
           minutes={minutes}
+          grace={grace}
+          setGrace={setGrace}
           setMinutes={setMinutes}
           go={setActiveTab}
-          activity={activity}
+          activity={activity.slice(0,8)}
           wallet={walletAddress}
           status={blockchainStatus}
         />
@@ -515,6 +526,7 @@ function Vault({ onLock }) {
         />
       )}
       {activeTab === 'specs' && <Specs />}
+      {activeTab==='security'&&<SecurityCenter hardware={hardware} activity={activity} signal={signal}/>}
     </Dashboard>
   );
 }

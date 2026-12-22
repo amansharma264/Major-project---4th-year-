@@ -24,8 +24,10 @@ import {
   UploadCloud,
   Check,
   KeyRound,
+  Activity,FlaskConical,Files,
 } from 'lucide-react';
 const icons = {
+  security:Activity,lab:FlaskConical,files:Files,manager:KeyRound,
   overview: LayoutDashboard,
   ingest: LockKeyhole,
   extract: LockKeyholeOpen,

@@ -8,14 +8,15 @@ const pages = {
   extract: 'Retrieve',
   audit: 'Blockchain audit',
   specs: 'Security specs',
+  security:'Security center',
 };
-const shortNames = ['Home', 'Store', 'Retrieve', 'Audit', 'Specs'];
+const shortNames = ['Home', 'Store', 'Retrieve', 'Audit', 'Specs','Security','Lab','Files','Manager'];
 const layers = [
   [
     'chip',
     'Hardware access',
     'ESP32 keypad',
-    'The server checks the keypad PIN and issues a single-use login ticket. The simulator uses the same login flow.',
+    'The paired board checks the PIN and signs the result. The server issues a single-use browser ticket.',
   ],
   [
     'ingest',
@@ -125,7 +126,7 @@ export function Dashboard({ active, go, online, wallet, connecting, connect, loc
     </div>
   );
 }
-export function Overview({ go, activity, wallet, status, hardware, minutes, setMinutes }) {
+export function Overview({ go, activity, wallet, status, hardware, minutes, setMinutes,grace,setGrace }) {
   const info = hardware.deviceConnected && hardware.diagnostics;
   const states = [
     'Ready',
@@ -205,6 +206,13 @@ export function Overview({ go, activity, wallet, status, hardware, minutes, setM
             ))}
           </ol>
           <small>Activity clears when you lock the vault.</small>
+          <label className="row idle">
+            Lock after last Wi-Fi heartbeat
+            <select value={grace} onChange={e=>setGrace(Number(e.target.value))}>
+              <option value={0}>Off</option>
+              {[15,30,60].map(n=><option key={n} value={n} disabled={!hardware.deviceConnected}>{n} seconds</option>)}
+            </select>
+          </label>
           <label className="row idle">
             Lock when inactive
             <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
