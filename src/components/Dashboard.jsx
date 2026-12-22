@@ -9,6 +9,7 @@ const pages = {
   audit: 'Blockchain audit',
   specs: 'Security specs',
   security:'Security center',
+  lab:'Steganography lab',
 };
 const shortNames = ['Home', 'Store', 'Retrieve', 'Audit', 'Specs','Security','Lab','Files','Manager'];
 const layers = [

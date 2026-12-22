@@ -9,6 +9,7 @@ import { Dashboard, Overview, Specs, Audit } from '@/components/Dashboard';
 import VaultStore from '@/components/VaultStore';
 import VaultRetrieve from '@/components/VaultRetrieve';
 import {SecurityCenter} from '@/components/SecurityCenter';
+import Lab from '@/components/Lab';
 
 export default function Home() {
   // Authentication & Hardware Security Gateway
@@ -60,6 +61,7 @@ function Vault({ onLock }) {
   const [minutes, setMinutes] = useState(5);
   const [grace,setGrace]=useState(0);
   const [signal,setSignal]=useState([]);
+  const [timings,setTimings]=useState({});
   const recovery = useRef(0);
   const [activity, setActivity] = useState(() => [eventEntry('Vault unlocked')]);
   function record(text) {
@@ -307,7 +309,10 @@ function Vault({ onLock }) {
 
     try {
       // Layer 1: AES-256 Encryption
+      const start=performance.now();
       const encrypted = await encryptData(password, secretKey);
+      const elapsed=(performance.now()-start).toFixed(2);
+      setTimings(old=>({...old,'Encryption (ms)':elapsed}));
 
       // Layer 2: LSB Steganography
       const canvas = canvasRef.current;
@@ -382,7 +387,10 @@ function Vault({ onLock }) {
       ctx.drawImage(img, 0, 0);
 
       // Extract Ciphertext
+      const start=performance.now();
       const cipher = extractDataFromCanvas(canvas);
+      const elapsed=(performance.now()-start).toFixed(2);
+      setTimings(old=>({...old,'Extraction (ms)':elapsed}));
       setExtractCarrierImage(url);
       if (cipher) {
         setExtractedCipher(cipher);
@@ -526,6 +534,7 @@ function Vault({ onLock }) {
         />
       )}
       {activeTab === 'specs' && <Specs />}
+      {activeTab==='lab'&&<Lab timings={timings}/>}
       {activeTab==='security'&&<SecurityCenter hardware={hardware} activity={activity} signal={signal}/>}
     </Dashboard>
   );
