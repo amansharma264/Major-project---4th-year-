@@ -184,7 +184,13 @@ npm run lint
 - `registerHash(string _imageHash)` — reverts if hash already registered; stores `block.timestamp` + `msg.sender`; emits `RecordAdded`.
 - `verifyHash(string _imageHash)` — returns `(exists, timestamp, owner)`.
 
-`npm run dev` and `npm run build` compile the checked-in Solidity contract using the pinned compiler. Select Ethereum Sepolia (11155111) in MetaMask. Under **Blockchain audit → Set up ledger**, use an address from this build or select **Deploy with MetaMask** and confirm the test ETH fee. Save the address separately. Contract selection and up to 30 transaction references are browser-local. To pin a shared deployment, set `NEXT_PUBLIC_CONTRACT_ADDRESS` before building. The adapter verifies deployed runtime bytecode before use.
+The hosted dashboard uses the shared [PasswordLedger on Ethereum Sepolia](https://sepolia.etherscan.io/address/0x93Fb361f91b9B1E28aF60fd305867F74DbcAC41e) (chain ID `11155111`). To use the same ledger on another deployment, set this public variable before building:
+
+```dotenv
+NEXT_PUBLIC_CONTRACT_ADDRESS=0x93Fb361f91b9B1E28aF60fd305867F74DbcAC41e
+```
+
+`npm run dev` and `npm run build` compile the checked-in Solidity contract using the pinned compiler. **Connect Wallet** requests Sepolia in MetaMask. The app checks the deployed runtime bytecode before using the ledger. If the variable is unset, **Blockchain audit → Set up ledger** lets you select an existing contract or deploy a new one with Sepolia test ETH. Manual selections and up to 30 transaction references are browser-local.
 
 Registration publishes a digest and wallet address. Read-only verification needs no gas. The local comparison uses the session's latest generated PNG, not the ledger.
 
